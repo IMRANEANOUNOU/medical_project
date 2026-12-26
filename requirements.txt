@@ -1,0 +1,7 @@
+# Dépendances Python du projet (squelette).
+# Tesseract est un logiciel externe : voir la section « OCR » du README.md.
+
+Pillow>=10.0
+pytesseract>=0.3.10
+matplotlib>=3.7
+pytest>=7.4

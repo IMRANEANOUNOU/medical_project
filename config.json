@@ -1,0 +1,43 @@
+{
+  "paths": {
+    "images_dir": "data/images/inbox",
+    "transcriptions_dir": "data/transcriptions",
+    "manifest": "data/manifest.csv",
+    "expected_status": "data/expected_status.csv",
+    "outputs_dir": "outputs"
+  },
+  "images": {
+    "extensions": [".jpg", ".jpeg", ".png"]
+  },
+  "ocr": {
+    "enabled": true,
+    "language": "fra+eng"
+  },
+  "fields": [],
+  "units": [],
+  "conversions": [],
+  "profiles": [],
+  "rules": [
+    {
+      "rule_id": "RULE_MISSING_REQUIRED_FIELD",
+      "enabled": true,
+      "category": "missing_field",
+      "description": "TODO : signaler un champ obligatoire absent défini par un profil.",
+      "action": "A_VERIFIER"
+    },
+    {
+      "rule_id": "RULE_UNKNOWN_UNIT",
+      "enabled": true,
+      "category": "unknown_unit",
+      "description": "TODO : bloquer le calcul du champ et marquer le dossier A_VERIFIER.",
+      "action": "A_VERIFIER"
+    },
+    {
+      "rule_id": "RULE_CONTRADICTORY_VALUES",
+      "enabled": true,
+      "category": "contradictory_values",
+      "description": "TODO : conserver les valeurs contradictoires et marquer le dossier A_VERIFIER.",
+      "action": "A_VERIFIER"
+    }
+  ]
+}
