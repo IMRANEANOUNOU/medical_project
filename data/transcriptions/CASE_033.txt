@@ -1,7 +1,0 @@
-« simulation pédagogique, sans usage diagnostique »
-Profil : fiche_traumatisme
-Température : 37 kelv_err
-Fréquence cardiaque : 80 bpm
-SpO2 : 97 %
-Niveau de douleur : 3 pts
-

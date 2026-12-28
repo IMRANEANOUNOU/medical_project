@@ -1,9 +1,0 @@
-« simulation pédagogique, sans usage diagnostique »
-Profil : fiche_traumatisme
-Température : 36.8 C
-Fréquence cardiaque : 78 bpm
-SpO2 : 98 %
-Niveau de douleur : 4 pts
-Plaie ouverte : Oui
-Plaie ouverte : Non
-

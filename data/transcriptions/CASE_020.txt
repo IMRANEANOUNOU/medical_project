@@ -1,6 +1,0 @@
-« simulation pédagogique, sans usage diagnostique »
-Profil : bilan_sanguin
-Glycémie : 1.0 g/L
-Hémoglobine : -2 g/dL
-Cholestérol : 1.8 g/L
-

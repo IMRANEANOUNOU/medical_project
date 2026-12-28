@@ -1,219 +1,242 @@
-# medical_diagnostic_demo
+# Analyse OCR d'images de documents — vérification pédagogique
 
-**Outil pédagogique de vérification et d'analyse des données extraites de
-documents médicaux fictifs.**
+> **« simulation pédagogique, sans usage diagnostique »**
+> Ce projet **ne produit aucun diagnostic médical**. Il extrait du texte d'images uploadées par **OCR** (reconnaissance optique de caractères), lit des champs chiffrés (`Libellé : valeur unité` ou colonnes de tableau) et vérifie uniquement des **règles techniques configurées** : champs obligatoires manquants, unités inconnues ou incompatibles, valeurs contradictoires, valeurs physiquement impossibles.
 
-> ⚠️ **« simulation pédagogique, sans usage diagnostique »**
-> Ce programme ne produit **aucun diagnostic médical**. Il vérifie uniquement la
-> cohérence de données **fictives** selon des règles explicitement configurées.
+L'objectif principal est simple : **uploadez vos propres images (photos ou scans de documents) et analysez-les par OCR**, en choisissant un moteur **local hors ligne** (rien ne quitte votre machine) ou une **API cloud**.
+
+Tous les anciens tests virtuels (`CASE_001`…`CASE_040`, images et transcriptions synthétiques, `manifest.csv`, `expected_status.csv`, générateur fictif, comparaison aux « statuts attendus » et tests `pytest`) ont été **supprimés**. Il n'y a **aucune transcription `.txt` de secours** : seule l'image fournie est lue par l'OCR.
 
 ---
 
-## 1. Présentation 
+## 1. Démarrage rapide
 
-Ce projet est **implémenté et intégré** par deux développeurs (Développeur A :
-documents, extraction, restitution et intégration ; Développeur B : catalogue,
-normalisation, validation et règles). Le détail des tests de validation et des
-8 cas de référence se trouve dans **`VALIDATION_TESTS.md`**.
-
-Le projet est **volontairement simple** : **programmation procédurale**
-(fonctions + dictionnaires), **aucune classe**, aucun héritage, aucune
-abstraction inutile. Objectif : être facile à comprendre, expliquer, développer
-et maintenir.
-
-## 2. But pédagogique et limites
-
-- Vérifier la **cohérence** de valeurs fictives (champs manquants, unités
-  inconnues, valeurs contradictoires).
-- **Ne jamais** produire de diagnostic, de conclusion clinique ni de
-  recommandation de traitement.
-- **Ne jamais** inventer de seuil médical ni de facteur de conversion.
-- Toute information inconnue (champ, unité) est **conservée** et signalée,
-  jamais supprimée ni interprétée de force.
-
-## 3. Fonctionnement prévu
-
-1. Import d'images de documents fictifs (JPG, JPEG, PNG).
-2. OCR pour extraire le texte (Tesseract).
-3. **Transcription de secours** si l'OCR échoue ou est indisponible.
-4. Extraction de champs (libellé, valeur, unité).
-5. Identification des champs via un **catalogue configurable**.
-6. Normalisation des unités **uniquement** si une conversion est configurée.
-7. Validation (champs manquants, unités, contradictions).
-8. Moteur de règles explicite attribuant un **statut de vérification**.
-9. Comparaison avec des statuts attendus.
-10. Rapports, graphiques, exports CSV/JSON et brouillon d'e-mail.
-
-## 4. Structure des dossiers
-
-```text
-medical_diagnostic_demo/
-├── common.py           # fonctions et constantes partagées
-├── documents.py        # images, OCR, transcription de secours     (Dév A)
-├── extraction.py       # parsing du texte + appariement des champs (Dév A)
-├── reporting.py        # rapports, exports, graphiques, e-mail     (Dév A)
-├── normalization.py    # catalogue + normalisation des unités      (Dév B)
-├── validation.py       # validation + règles + statuts attendus    (Dév B)
-├── pipeline.py         # orchestration                             (partagé)
-├── main.py             # ligne de commande (CLI)                   (partagé)
-├── config.json         # configuration unique (champs, unités, conversions, profils, règles)
-├── requirements.txt
-├── README.md
-├── WORK_SPLIT.md
-├── VALIDATION_TESTS.md         # 8 cas de test documentés et vérifications manuelles
-├── scripts/
-│   └── generate_fictitious_cases.py  # régénère les 40 dossiers fictifs (.txt + .jpg)
-├── tests/                      # tests unitaires (A, B) et tests d'intégration bout en bout
-├── data/
-│   ├── manifest.csv            # 40 dossiers fictifs (CASE_001 → CASE_040)
-│   ├── expected_status.csv     # statuts attendus
-│   ├── images/inbox/           # images fictives (.jpg)
-│   └── transcriptions/         # transcriptions de secours (.txt)
-└── outputs/                    # résultats générés (rapports, CSV, JSON, PNG, e-mail)
-```
-
-## 5. Responsabilité de chaque fichier
-
-| Fichier | Responsabilité |
-|---|---|
-| `common.py` | Lecture de `config.json`, lecture CSV, résolution des chemins, constantes (avertissement, statuts). |
-| `documents.py` | Lister/vérifier les images, détecter les doublons, lancer l'OCR, charger la transcription de secours. |
-| `extraction.py` | Découper le texte en champs candidats, séparer valeur/unité, apparier les libellés au catalogue. |
-| `normalization.py` | Charger le catalogue, indexer les libellés, vérifier/converter les unités **configurées uniquement**. |
-| `validation.py` | Détecter les problèmes (champ manquant, unité inconnue, contradiction), exécuter les règles, comparer les statuts attendus. |
-| `reporting.py` | Générer les rapports, exporter CSV/JSON, créer les graphiques, préparer un brouillon d'e-mail. |
-| `pipeline.py` | Enchaîner toutes les étapes pour un dossier puis pour tous les dossiers. |
-| `main.py` | Point d'entrée en ligne de commande. |
-
-## 6. Répartition entre les deux développeurs
-
-Voir **`WORK_SPLIT.md`** pour le détail complet.
-
-- **Développeur A — Documents et restitution :** `documents.py`,
-  `extraction.py`, `reporting.py`.
-- **Développeur B — Données et règles :** `normalization.py`,
-  `validation.py`.
-- **Fichiers partagés** (une seule personne les modifie, le **Responsable de
-  l'intégration** = Développeur A) : `common.py`, `pipeline.py`, `main.py`,
-  `config.json`, `README.md`, `WORK_SPLIT.md`.
-
-## 7. Environnement Python
-
-- Python **3.11 ou plus récent**.
-- Créer un environnement virtuel :
+### Installation des dépendances Python
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate      # Linux / macOS
-# .venv\Scripts\activate       # Windows
-```
-
-## 8. Installation des dépendances
-
-```bash
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Dépendances : `Pillow` (images), `pytesseract` (OCR), `matplotlib`
-(graphiques), `pytest` (tests).
+> Si vous ne voulez **que** Tesseract (ou uniquement des API cloud) et souhaitez économiser ~200 Mo de dépendances neuronales, vous pouvez retirer `rapidocr` et `onnxruntime` de `requirements.txt` avant `pip install`.
 
-## 9. Prérequis pour l'OCR (Tesseract)
-
-Tesseract est un **logiciel externe**, à installer séparément :
-
-- **Linux :** `sudo apt install tesseract-ocr tesseract-ocr-fra`
-- **macOS :** `brew install tesseract tesseract-lang`
-- **Windows :** installer Tesseract puis ajouter son dossier au `PATH`.
-
-Si Tesseract n'est pas installé, l'application doit **continuer** en utilisant
-la transcription de secours (l'OCR renvoie alors `success = False`).
-
-## 10. Organisation des transcriptions de secours
-
-- Un fichier `.txt` par dossier, nommé comme le dossier
-  (exemple : `CASE_001.txt`) dans `data/transcriptions/`.
-- Utilisé automatiquement quand l'OCR échoue ou est indisponible.
-- Une transcription vide est signalée comme non exploitable.
-
-## 11. Ajouter des dossiers fictifs
-
-1. Ajouter une ligne dans `data/manifest.csv` (`case_id`, chemins, profil, notes).
-2. Déposer l'image dans `data/images/inbox/`.
-3. (Optionnel) Déposer la transcription dans `data/transcriptions/`.
-4. Renseigner le statut attendu dans `data/expected_status.csv`.
-
-Les 40 dossiers fictifs de référence (`CASE_001` → `CASE_040`) sont fournis dans
-le dépôt et peuvent être régénérés à tout moment par :
+### Lancer l'interface web d'upload (recommandé)
 
 ```bash
-python scripts/generate_fictitious_cases.py
+python main.py
+# ou directement :
+.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
-**Ne jamais** utiliser de vraies données patients.
+Ouvrez ensuite **http://127.0.0.1:8000** dans votre navigateur :
 
-## 12. Configurer les champs, alias et unités
+1. Glissez-déposez une ou plusieurs images (JPG, PNG, WEBP, BMP, TIFF).
+2. Choisissez le moteur OCR (`tesseract`, `rapidocr`, `ocr_space`, `mistral`, `google_vision`).
+3. Choisissez éventuellement un profil de vérification (`bilan_sanguin`, `bilan_general`, `bilan_cardio`, `fiche_traumatisme`) ou laissez l'auto-détection d'une ligne `Profil : ...` dans l'image.
+4. Consultez le texte OCR brut, le tableau des champs (libellé, valeur et unité **d'origine** conservés à côté de la valeur normalisée), les problèmes détectés et le statut technique.
+5. Téléchargez les rapports en **TXT**, **CSV** ou **JSON** (chacun contient l'avertissement « simulation pédagogique, sans usage diagnostique »).
 
-Tout se fait dans **`config.json`**, sans modifier le code Python :
+La documentation interactive de l'API REST est disponible sur **http://127.0.0.1:8000/docs**.
 
-- `fields` : identifiants de champs, libellés reconnus, synonymes, dimension,
-  unités acceptées, unité cible (`target_unit`) et bornes fictives de plausibilité
-  (`min_possible`, `max_possible`).
-- `units` : unités connues et leur dimension.
-- `conversions` : conversions **explicites** (`from`, `to`, `factor`, `offset`).
-  On **n'invente jamais** de facteur et on ne convertit jamais entre dimensions
-  différentes.
-- `rules` : règles activables (`enabled`) des catégories `missing_field`,
-  `unknown_unit`, `contradictory_values` et `impossible_value`.
+> **Confidentialité côté serveur** : les images uploadées sur le serveur web sont placées dans un dossier temporaire **supprimé automatiquement à la fin de chaque requête**. Seuls les exports générés en ligne de commande (`--image` / `--dir`) sont conservés dans `outputs/`.
 
-## 13. Ajouter un profil de document (optionnel)
-
-La clé `profiles` de `config.json` permet de définir, pour un type de document,
-les champs obligatoires/optionnels et les règles applicables. Un profil **n'est
-pas obligatoire** : un document inconnu n'est jamais rejeté automatiquement.
-
-## 14. Lancer les tests
-
-Les tests unitaires (A et B) et les tests d'intégration de bout en bout sont
-dans `tests/` :
+### Utilisation en ligne de commande (CLI)
 
 ```bash
-pip install pytest
-pytest -v
+# Analyser des images précises avec Tesseract (par défaut)
+python main.py --image photo_bilan.jpg --image scan_resultat.png
+
+# Choisir RapidOCR (local neuronal) et forcer un profil
+python main.py --image photo.jpg --ocr rapidocr --profile bilan_sanguin
+
+# Analyser toutes les images d'un dossier avec une API cloud
+export MISTRAL_API_KEY="votre_cle"
+python main.py --dir /chemin/vers/mes_images --ocr mistral
 ```
 
-## 15. Lancer l'application
+Les fichiers produits en CLI dans `outputs/` :
 
-Depuis le dossier du projet :
+- `rapport_global.txt` et `rapports/<nom_image>.txt` ;
+- `resultats.csv` et `resultats.json` ;
+- `statuts.png` et `problemes.png` ;
+- `brouillon_email.txt`.
+
+### Appeler l'API REST par `curl` ou Python
 
 ```bash
-python main.py                              # traiter tous les dossiers (config.json)
-python main.py --help                       # afficher l'aide
-python main.py --config autre_config.json   # utiliser une autre configuration
+curl -X POST http://127.0.0.1:8000/api/analyze \
+  -F "files=@photo_bilan.jpg" \
+  -F "files=@scan_2.png" \
+  -F "ocr_provider=tesseract" \
+  -F "profile_id=bilan_sanguin"
 ```
 
-On peut aussi lancer `python medical_diagnostic_demo/main.py` depuis le dossier
-parent.
+Pour un moteur cloud sans exporter la variable côté serveur, vous pouvez passer la clé pour cet appel uniquement (jamais écrite sur disque ni renvoyée) :
 
-Les résultats sont écrits dans `outputs/` :
+```bash
+curl -X POST http://127.0.0.1:8000/api/analyze \
+  -F "files=@photo_bilan.jpg" \
+  -F "ocr_provider=mistral" \
+  -F "api_key=VOTRE_CLE_MISTRAL"
+```
 
-- `rapport_global.txt` et `rapports/CASE_xxx.txt` (rapports texte) ;
-- `resultats.csv` et `resultats.json` (exports) ;
-- `statuts.png` et `problemes.png` (graphiques) ;
-- `brouillon_email.txt` (brouillon d'e-mail, jamais envoyé automatiquement).
+Variables d'environnement lues automatiquement (ou placées dans un fichier **`.env`** à la racine du projet — déjà ignoré par `.gitignore`) :
 
-Tous les rapports affichent **« simulation pédagogique, sans usage diagnostique »**.
+```dotenv
+OCRSPACE_API_KEY=votre_cle_ocr_space
+MISTRAL_API_KEY=votre_cle_mistral
+GOOGLE_VISION_API_KEY=votre_cle_google
+# ou jeton OAuth2 :
+# GOOGLE_VISION_ACCESS_TOKEN=ya29...
+# Modèle Mistral alternatif (ex. OCR 3 moins cher) :
+# MISTRAL_OCR_MODEL=mistral-ocr-2512
+```
 
-## 16. Limites connues
+---
 
-- Aucune conclusion médicale : les statuts (`COHERENT_SELON_REGLES`,
-  `A_VERIFIER`, `NON_EVALUABLE`, `REJETE`) sont uniquement des statuts
-  techniques de vérification selon les règles configurées.
-- Les bornes `min_possible` / `max_possible` de `config.json` servent uniquement
-  à tester la règle fictive `impossible_value` : ce ne sont **pas** des normes
-  médicales ni des seuils diagnostiques.
-- Sans Tesseract installé, l'OCR renvoie `success = False` et le programme
-  utilise automatiquement les transcriptions `.txt` de secours. Une image
-  corrompue sans transcription est isolée en `REJETE` sans arrêter le lot.
-- Les conversions d'unités ne sont faites que si elles sont déclarées
-  explicitement dans la configuration ; toute unité inconnue bloque le calcul
-  du champ concerné tout en conservant la valeur et l'unité d'origine.
+## 2. Quel OCR télécharger ? (gratuit, local, hors ligne)
+
+Deux moteurs locaux sont **intégrés et prêts à l'emploi** dans le projet. Avec eux, **aucune image n'est envoyée sur Internet**.
+
+### A. Tesseract OCR — le standard libre, rapide et léger (recommandé pour débuter)
+
+- Site / documentation d'installation officielle : **https://tesseract-ocr.github.io/tessdoc/Installation**
+- Code source : **https://github.com/tesseract-ocr/tesseract**
+- Prix : **gratuit** (licence Apache 2.0), open source, fonctionne 100 % hors ligne.
+- Langue française : installez le pack `fra` (`tesseract-ocr-fra`) en plus de l'anglais (`eng`). Configuration actuelle : `fra+eng`.
+
+| Système | Commande ou lien de téléchargement |
+|---|---|
+| **Debian / Ubuntu** | `sudo apt update && sudo apt install tesseract-ocr tesseract-ocr-fra` |
+| **Debian / Ubuntu SANS `sudo`** (script fourni ici) | `bash scripts/install_tesseract_local.sh` — télécharge les `.deb` avec `apt-get download`, les extrait dans `.local/tesseract/` et crée un lanceur `.local/tesseract/bin/tesseract` détecté automatiquement par le projet. |
+| **macOS** (Homebrew) | `brew install tesseract tesseract-lang` |
+| **Windows** | Installeur UB Mannheim : **https://github.com/UB-Mannheim/tesseract/wiki** (cocher *Additional language data → French*), ou en terminal : `winget install --id tesseract-ocr.tesseract -e` |
+| **Conda / Miniconda** | `conda install -c conda-forge tesseract` |
+
+Si Tesseract est installé dans un chemin non standard (ex. `C:\Program Files\Tesseract-OCR\tesseract.exe`), définissez la variable d'environnement `TESSERACT_CMD` :
+
+```bash
+export TESSERACT_CMD="/chemin/vers/tesseract"
+```
+
+Téléchargement direct du seul fichier de langue française (`fra.traineddata`, à copier dans le dossier `tessdata`) : **https://github.com/tesseract-ocr/tessdata_fast/raw/main/fra.traineddata**
+
+### B. RapidOCR — OCR neuronal moderne en Python, hors ligne
+
+- Dépôt officiel : **https://github.com/RapidAI/RapidOCR**
+- Prix : **gratuit**, open source (Apache 2.0).
+- Fonctionnement : réseaux de neurones (PaddleOCR convertis en ONNX, exécutés par `onnxruntime` sur CPU, sans GPU obligatoire). Le modèle de reconnaissance multilingue (latin / français) et les modèles de détection sont **inclus dans le paquet `rapidocr` ou téléchargés automatiquement au premier usage** — rien d'autre à installer côté système.
+
+```bash
+.venv/bin/pip install rapidocr onnxruntime
+```
+
+Puis choisissez `rapidocr` dans l'interface web ou avec `--ocr rapidocr`.
+
+**Tesseract ou RapidOCR ?**
+- **Tesseract** est plus rapide à l'initialisation (~0,4 s/image), très fiable sur texte imprimé net avec accents français et symboles d'unités (`g/L`, `g/dL`, `°C`).
+- **RapidOCR** est plus robuste sur les photos prises à la main (angles, éclairage inégal), au prix d'un premier chargement plus long et d'occasions de confusion sur de petits symboles d'unités (`bpm` parfois mal lu).
+
+### C. Autres OCR téléchargeables (non branchés par défaut, si vous voulez les essayer)
+
+Ceux-ci sont gratuits et hors ligne, mais **plus lourds** ; ils ne sont pas câblés dans `documents.py` (il faudrait ajouter une fonction de dispatch) :
+
+- **PaddleOCR** (très performant sur tableaux et documents complexes) : `pip install paddleocr paddlepaddle` — **https://github.com/PaddlePaddle/PaddleOCR** (compter ~500 Mo à 1 Go de dépendances).
+- **EasyOCR** (simple d'emploi, supporte `['fr', 'en']`) : `pip install easyocr` — **https://github.com/JaidedAI/EasyOCR** (nécessite PyTorch, ~2 Go de téléchargement, modèles téléchargés au premier lancement).
+
+---
+
+## 3. Quelles API OCR utiliser ? (cloud, via Internet)
+
+Trois API cloud sont **intégrées directement** dans le projet (sélectionnables dans l'interface web ou via `--ocr`). Une quatrième (**Azure AI Vision Read**) est très populaire et documentée ci-dessous si vous souhaitez l'utiliser.
+
+> ⚠️ **Point de vigilance confidentialité** : avec une API cloud, **votre image part sur les serveurs du fournisseur via HTTPS**. N'envoyez pas de documents médicaux réels nominatifs sans base légale, consentement et cadre adapté (RGPD / hébergement de données de santé). Pour des données sensibles, préférez **Tesseract** ou **RapidOCR** en local.
+
+### Comparatif des API OCR
+
+| API | Identifiant dans le projet | Clé / variable d'environnement | Tarif (vérifié déc. 2026) | Limites offre gratuite / plafonds | Où obtenir la clé et doc officielle |
+|---|---|---|---|---|---|
+| **OCR.Space** | `ocr_space` | `OCRSPACE_API_KEY` | **Gratuit** sans carte bancaire. PRO à partir de **30 $/mois** (300 000 req/mois, fichiers 5 Mo) | Offre gratuite : **25 000 req/mois** (moteur 2) + **1 000 req/mois** (moteur 3), **500 req/jour par IP**, **fichier max 1 Mo** (le projet compresse automatiquement une copie JPEG en mémoire si > 1 Mo), PDF limité à 3 pages | Clé gratuite (reçue par e-mail) : **https://ocr.space/ocrapi/freekey** — Doc : **https://ocr.space/ocrapi** |
+| **Mistral OCR** (Mistral AI, France) | `mistral` | `MISTRAL_API_KEY` (modèle modifiable via `MISTRAL_OCR_MODEL`) | `mistral-ocr-latest` (**OCR 4.1**) : **4 $ / 1 000 pages** (5 $/1 000 avec annotations structurées). Version précédente **OCR 3** (`MISTRAL_OCR_MODEL=mistral-ocr-2512`) : **2 $ / 1 000 pages** (batch divisé par 2) | Facturation à l'usage sans abonnement, mais **pas de tier gratuit permanent** garanti sur l'API payante (consulter la console pour les crédits d'essai éventuels) | Console clés : **https://console.mistral.ai/api-keys** — Doc OCR : **https://docs.mistral.ai/studio/document-processing/basic_ocr** — Tarif OCR 4.1 : **https://docs.mistral.ai/models/ocr-4-1** |
+| **Google Cloud Vision** | `google_vision` | `GOOGLE_VISION_API_KEY` (ou `GOOGLE_VISION_ACCESS_TOKEN`) | **1 000 unités gratuites par mois**, puis **1,50 $ / 1 000 pages** jusqu'à 5 M/mois (`DOCUMENT_TEXT_DETECTION`) | 1 000 pages/mois gratuites (compte Google Cloud + facturation à activer sur le projet) | Console : **https://console.cloud.google.com/apis/library/vision.googleapis.com** — Doc OCR : **https://docs.cloud.google.com/vision/docs/ocr** — Prix : **https://cloud.google.com/vision/pricing** |
+| **Azure AI Vision (Image Analysis 4.0 — `read`)** — *non intégré dans le code* | — (API externe REST) | Clé de ressource Azure + endpoint `Ocp-Apim-Subscription-Key` | Tier **F0 gratuit : 5 000 transactions/mois** ; au-delà, paliers payants au volume | **5 000 transactions/mois** en F0, **20 requêtes/minute** max | Doc appel REST : **https://learn.microsoft.com/en-us/azure/ai-services/computer-vision/how-to/call-analyze-image-40** — Prix : **https://azure.microsoft.com/en-us/pricing/details/computer-vision** |
+
+Autres API cloud OCR connues (non intégrées ici) :
+
+- **Amazon Textract** (AWS, excellent sur formulaires et tableaux, facturation par page) : **https://aws.amazon.com/textract/**
+- **Mindee** (API spécialisée extraction structurée de documents) : **https://www.mindee.com/**
+
+### Comment configurer rapidement chaque moteur intégré
+
+1. **Tesseract (local, gratuit, sans clé)** — déjà prêt sur cette machine (installé dans `.local/tesseract` par `scripts/install_tesseract_local.sh`, détecté automatiquement). Sur une nouvelle machine :
+   ```bash
+   sudo apt install tesseract-ocr tesseract-ocr-fra   # ou sans sudo : bash scripts/install_tesseract_local.sh
+   ```
+2. **RapidOCR (local, gratuit, sans clé)** :
+   ```bash
+   pip install rapidocr onnxruntime
+   ```
+   Puis choisissez `RapidOCR` dans la liste déroulante des moteurs de l'interface.
+3. **OCR.Space** :
+   - Demandez une clé gratuite sur https://ocr.space/ocrapi/freekey (elle arrive par e-mail en quelques minutes).
+   - Lancez le serveur en l'exportant (ou collez-la dans le champ « Clé API » de l'interface web) :
+     ```bash
+     export OCRSPACE_API_KEY="votre_cle"
+     python main.py
+     ```
+4. **Mistral OCR** :
+   - Créez une clé sur https://console.mistral.ai/api-keys (espace *Document AI* / facturation activée).
+   - Pour utiliser OCR 3 à 2 $/1 000 pages au lieu de `mistral-ocr-latest` (OCR 4.1 à 4 $/1 000 pages) :
+     ```bash
+     export MISTRAL_API_KEY="votre_cle"
+     export MISTRAL_OCR_MODEL="mistral-ocr-2512"   # facultatif
+     python main.py
+     ```
+5. **Google Cloud Vision** :
+   - Créez un projet sur Google Cloud Console, activez **Cloud Vision API**, créez une clé API restreinte à Vision (ou utilisez un jeton OAuth2 `gcloud auth print-access-token`).
+   - Puis :
+     ```bash
+     export GOOGLE_VISION_API_KEY="votre_cle"
+     python main.py
+     ```
+
+---
+
+## 4. Comment fonctionne la chaîne d'analyse ?
+
+1. **`documents.py`** : vérifie d'abord que le fichier est une image valide (ouverture et décodage Pillow ; si corrompu/vide → `rejected=True`), puis appelle le moteur OCR choisi (`run_ocr` / `extract_text_from_image`). Aucune transcription `.txt` n'est lue. Les erreurs réseau, clés absentes ou pannes OCR sont capturées dans `errors` sans interrompre le lot.
+2. **`extraction.py`** : parse le texte OCR (lignes `Libellé : valeur unité`, tableaux Markdown `| ... |`, colonnes séparées par tabulations ou espaces multiples, lignes sans deux-points). Les intervalles de référence après l'unité (`0,95 g/L (0,70 - 1,10)`) sont écartés de `unit` tout en gardant la ligne source complète. Les libellés, valeurs et unités d'origine sont toujours conservés.
+3. **`normalization.py`** : apparie les libellés au catalogue de 27 champs (`config.json`), convertit les unités autorisées (ex. `g/dL` → `g/L`, `°F` → `°C`) et **bloque toute unité inconnue** sans la supprimer.
+4. **`validation.py`** : applique les 4 règles de `config.json` (champs obligatoires selon le profil, unités inconnues/incompatibles, valeurs contradictoires, valeurs physiquement impossibles) et produit le statut technique :
+   - `COHERENT_SELON_REGLES` : aucune règle déclenchée et au moins une mesure lue ;
+   - `A_VERIFIER` : au moins un problème de règle détecté (ex. OCR a mal lu `bpm` en `udq` ou lu une unité non listée comme `mmol/L`) ;
+   - `NON_EVALUABLE` : OCR vide/échoué (clé API manquante, aucun texte lu) ou texte sans aucune mesure ;
+   - `REJETE` : image corrompue, illisible ou exception grave isolée à cette image.
+5. **`reporting.py`** : génère les rapports texte, CSV, JSON, graphiques PNG et brouillon d'e-mail. Il **ne recalcule jamais `status`** et insère systématiquement `common.DISCLAIMER`.
+
+### Conseils pratiques pour de vraies images
+
+- Photographiez **bien à plat, de face, sans ombre portée ni flou**, avec une résolution suffisante (les petits caractères des unités comme `g/dL` ou `mg/L` sont les plus sensibles aux erreurs d'OCR).
+- Vérifiez toujours le **texte OCR brut** affiché à côté du tableau des champs : si une valeur a été mal lue (ex. `0,95` lu `8,95`), l'outil le signale seulement si cela viole une règle technique — ce n'est **pas** une validation médicale.
+- Formats acceptés : `.jpg`, `.jpeg`, `.png`, `.webp`, `.bmp`, `.tif`, `.tiff` (jusqu'à 50 images de 25 Mo max par requête HTTP).
+
+---
+
+## 5. Structure des fichiers du projet
+
+```text
+app.py               # Serveur FastAPI : page HTML d'upload + POST /api/analyze + GET /api/providers (sans classe)
+main.py              # CLI : lance le serveur par défaut, ou analyse --image / --dir en ligne de commande
+documents.py         # 5 moteurs OCR : tesseract, rapidocr, ocr_space, mistral, google_vision (sans fallback .txt)
+extraction.py        # Parsing du texte OCR (lignes, tableaux, unités) et appariement au catalogue
+normalization.py     # Catalogue de champs, vérification et conversion des unités
+validation.py        # Règles de cohérence techniques et calcul du statut (sans comparaison à des tests fictifs)
+reporting.py         # Rapports TXT, CSV, JSON, graphiques PNG, brouillon d'e-mail (DISCLAIMER systématique)
+pipeline.py          # Orchestration image par image (erreurs isolées) + sauvegarde des sorties
+common.py            # Constantes (dont DISCLAIMER), chargement config.json et .env, chemins
+config.json          # Profils, 27 champs, unités, conversions, règles et réglages OCR
+requirements.txt     # Dépendances Python
+scripts/install_tesseract_local.sh  # Installateur Tesseract + fra sans sudo dans .local/tesseract/
+outputs/             # Dossier des rapports générés en CLI (vide au dépôt hors .gitkeep)
+```

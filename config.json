@@ -1,21 +1,29 @@
 {
   "paths": {
-    "images_dir": "data/images/inbox",
-    "transcriptions_dir": "data/transcriptions",
-    "manifest": "data/manifest.csv",
-    "expected_status": "data/expected_status.csv",
     "outputs_dir": "outputs"
   },
   "images": {
     "extensions": [
       ".jpg",
       ".jpeg",
-      ".png"
+      ".png",
+      ".webp",
+      ".bmp",
+      ".tif",
+      ".tiff"
     ]
   },
   "ocr": {
     "enabled": true,
-    "language": "fra+eng"
+    "provider": "tesseract",
+    "language": "fra+eng",
+    "tesseract_psm": 6,
+    "rapidocr_lang": "fr",
+    "rapidocr_model_type": "small",
+    "ocr_space_engine": "2",
+    "ocr_space_language": "fre",
+    "mistral_model": "mistral-ocr-latest",
+    "api_timeout_seconds": 60
   },
   "fields": [
     {

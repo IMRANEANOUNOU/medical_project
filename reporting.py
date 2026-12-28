@@ -15,6 +15,7 @@ Chaque rapport doit contenir l'avertissement obligatoire :
 from __future__ import annotations
 
 import csv
+import io
 import json
 import os
 
@@ -39,9 +40,8 @@ def _lignes_synthese(summary: dict) -> list[str]:
     total = summary.get("total", 0)
     by_status = summary.get("by_status") or {}
     issues_by_category = summary.get("issues_by_category") or {}
-    comparisons = summary.get("comparisons") or []
 
-    lignes = [f"Nombre total de dossiers traités : {total}", "", "Décompte par statut :"]
+    lignes = [f"Nombre total d'images analysées : {total}", "", "Décompte par statut :"]
     if by_status:
         for statut, compte in by_status.items():
             lignes.append(f"  - {statut} : {compte}")
@@ -55,19 +55,6 @@ def _lignes_synthese(summary: dict) -> list[str]:
             lignes.append(f"  - {categorie} : {compte}")
     else:
         lignes.append("  - Aucun problème recensé.")
-
-    lignes.append("")
-    lignes.append("Comparaison avec les statuts attendus :")
-    if comparisons:
-        for comp in comparisons:
-            comp = comp or {}
-            accord = "OK" if comp.get("match") else "NON CONFORME"
-            lignes.append(
-                f"  - {comp.get('case_id', '')} : attendu={_fmt(comp.get('expected')) or '(vide)'}, "
-                f"obtenu={_fmt(comp.get('actual'))}, {accord} — {_fmt(comp.get('explanation'))}"
-            )
-    else:
-        lignes.append("  - Aucune comparaison disponible.")
     return lignes
 
 
@@ -97,14 +84,30 @@ def build_case_report(case_result: dict) -> str:
 
     lignes = [
         "=" * 72,
-        f"RAPPORT DE VÉRIFICATION DU DOSSIER : {_fmt(case_result.get('case_id'))}",
+        f"RAPPORT D'ANALYSE DU DOCUMENT : {_fmt(case_result.get('case_id'))}",
         DISCLAIMER,
         "=" * 72,
-        f"Statut de vérification (produit par le moteur de règles) : {_fmt(case_result.get('status'))}",
-        f"Source du texte : {_fmt(text_result.get('source'))} (exploitable : {_fmt(text_result.get('success'))})",
-        "",
-        "Champs extraits (libellé, valeur et unité d'origine) :",
     ]
+    if case_result.get("image_name"):
+        lignes.append(f"Fichier image analysé : {_fmt(case_result.get('image_name'))}")
+    if case_result.get("profile_id"):
+        lignes.append(f"Profil de vérification : {_fmt(case_result.get('profile_id'))}")
+    lignes.extend(
+        [
+            f"Statut de vérification (produit par le moteur de règles) : {_fmt(case_result.get('status'))}",
+            f"Moteur OCR : {_fmt(text_result.get('provider'))} | Source du texte : {_fmt(text_result.get('source'))} (exploitable : {_fmt(text_result.get('success'))})",
+            "",
+            "Texte extrait par l'OCR :",
+        ]
+    )
+    texte_ocr = (text_result.get("text") or "").strip()
+    if texte_ocr:
+        for ligne_txt in texte_ocr.splitlines():
+            lignes.append(f"  | {ligne_txt}")
+    else:
+        lignes.append("  - Aucun texte extrait.")
+
+    lignes.extend(["", "Champs extraits (libellé, valeur et unité d'origine) :"])
 
     if extracted:
         for champ in extracted:
@@ -187,17 +190,73 @@ def build_summary_report(summary: dict) -> str:
     summary = summary or {}
     lignes = [
         "=" * 72,
-        "SYNTHÈSE GLOBALE DE VÉRIFICATION DES DOSSIERS FICTIFS",
+        "SYNTHÈSE GLOBALE D'ANALYSE OCR DES IMAGES UPLOADÉES",
         DISCLAIMER,
         "=" * 72,
     ]
     if not summary or not summary.get("total"):
-        lignes.append("Aucun dossier n'a été traité (synthèse vide ou total nul).")
+        lignes.append("Aucune image n'a été analysée (synthèse vide ou total nul).")
         lignes.append("")
 
     lignes.extend(_lignes_synthese(summary))
     lignes.extend(["", DISCLAIMER, ""])
     return "\n".join(lignes)
+
+
+def build_results_csv_rows(results: list[dict]) -> list[dict]:
+    """Construit les lignes tabulaires (une par image analysée) pour l'export CSV.
+
+    Chaque ligne inclut l'avertissement ``DISCLAIMER`` et lit ``status`` sans
+    jamais le recalculer.
+    """
+    lignes = []
+    for res in results or []:
+        res = res or {}
+        text_res = res.get("text_result") or {}
+        lignes.append(
+            {
+                "disclaimer": DISCLAIMER,
+                "image_name": res.get("image_name") or "",
+                "case_id": res.get("case_id") or "",
+                "profile_id": res.get("profile_id") or "",
+                "ocr_provider": text_res.get("provider") or "",
+                "status": res.get("status") or "",
+                "text_success": text_res.get("success", False),
+                "nb_extracted_fields": len(res.get("extracted_fields") or []),
+                "nb_issues": len(res.get("issues") or []),
+                "issues_codes": " ; ".join(
+                    str(i.get("code")) for i in (res.get("issues") or []) if isinstance(i, dict)
+                ),
+                "warnings": " ; ".join(str(w) for w in (res.get("warnings") or [])),
+                "errors": " ; ".join(str(e) for e in (text_res.get("errors") or [])),
+            }
+        )
+    return lignes
+
+
+def results_to_csv_text(results: list[dict]) -> str:
+    """Renvoie le contenu CSV complet (en mémoire) des résultats analysés."""
+    lignes = build_results_csv_rows(results)
+    colonnes = [
+        "disclaimer",
+        "image_name",
+        "case_id",
+        "profile_id",
+        "ocr_provider",
+        "status",
+        "text_success",
+        "nb_extracted_fields",
+        "nb_issues",
+        "issues_codes",
+        "warnings",
+        "errors",
+    ]
+    tampon = io.StringIO()
+    writer = csv.DictWriter(tampon, fieldnames=colonnes, extrasaction="ignore")
+    writer.writeheader()
+    for ligne in lignes:
+        writer.writerow({k: ("" if v is None else v) for k, v in ligne.items()})
+    return tampon.getvalue()
 
 
 def export_results_csv(rows: list[dict], path: str) -> str:
@@ -301,9 +360,9 @@ def make_status_chart(results: list[dict], path: str) -> str:
     statuts_ordonnes += sorted(s for s in comptes if s not in ALL_STATUSES)
 
     plt, fig, ax = _nouvelle_figure(
-        "Répartition des dossiers par statut de vérification",
+        "Répartition des images analysées par statut de vérification",
         "Statut de vérification",
-        "Nombre de dossiers",
+        "Nombre d'images",
     )
     try:
         if not comptes:
@@ -398,17 +457,17 @@ def build_email_draft(summary: dict, report_path: str) -> dict:
         SMTP n'est effectué.
     """
     summary = summary or {}
-    subject = "Brouillon — Synthèse de vérification des données fictives (simulation pédagogique)"
+    subject = "Brouillon — Synthèse d'analyse OCR des images (simulation pédagogique)"
 
     corps_lignes = [
         "Bonjour,",
         "",
-        "Veuillez trouver ci-dessous la synthèse de la vérification des données fictives.",
+        "Veuillez trouver ci-dessous la synthèse de l'analyse des images uploadées.",
         DISCLAIMER,
         "",
     ]
     if not summary or not summary.get("total"):
-        corps_lignes.append("Aucun dossier n'a été traité.")
+        corps_lignes.append("Aucune image n'a été analysée.")
         corps_lignes.append("")
     corps_lignes.extend(_lignes_synthese(summary))
     corps_lignes.extend(

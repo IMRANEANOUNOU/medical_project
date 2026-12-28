@@ -1,7 +1,0 @@
-« simulation pédagogique, sans usage diagnostique »
-Profil : fiche_traumatisme
-Température : 37.2 C
-Fréquence cardiaque : 88 bpm
-Niveau de douleur : 3 pts
-Niveau de douleur : 8 pts
-

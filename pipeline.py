@@ -1,42 +1,39 @@
-"""Orchestration du traitement d'un ou plusieurs dossiers.
-
-Responsable : fichier partagé. Propriétaire de l'intégration : Développeur A.
+"""Orchestration de l'analyse OCR d'images uploadées.
 
 Aucune classe n'est utilisée : uniquement des fonctions et des dictionnaires.
 
-Ce module COORDONNE les autres modules sans jamais dupliquer leur logique :
-lecture des documents, extraction, normalisation, validation, règles, puis
-restitution (rapports, exports, graphiques).
+Ce module COORDONNE les autres modules sans dupliquer leur logique :
+extraction OCR de l'image (``documents.py``), parsing du texte (``extraction.py``),
+normalisation des unités (``normalization.py``), validation et règles
+(``validation.py``), puis restitution (``reporting.py``).
 
-Contrat du dictionnaire « résultat de dossier » (CaseResult) ::
+Il ne lit NI manifeste CSV, NI statuts attendus, NI transcription ``.txt`` :
+seules les images fournies par l'utilisateur sont analysées.
+
+Contrat du dictionnaire « résultat d'image » (CaseResult) ::
 
     {
-        "case_id": str,
-        "text_result": dict,        # voir documents.py
+        "case_id": str,             # identifiant interne unique du lot
+        "image_name": str,          # nom original du fichier uploadé
+        "profile_id": str|None,     # profil explicite ou détecté (« Profil : ... »)
+        "text_result": dict,        # voir documents.py (contient provider)
         "extracted_fields": list,   # voir extraction.py
         "normalized_fields": list,  # voir normalization.py
         "issues": list,             # voir validation.py
         "rule_traces": list,        # voir validation.py
-        "status": str,              # statut technique de vérification
+        "status": str,              # statut technique calculé par validation.py
         "warnings": list,           # avertissements de traitement
     }
 
-Contrat du dictionnaire « synthèse » (summary) ::
+Une erreur sur une image ne doit JAMAIS interrompre l'analyse des autres images.
 
-    {
-        "total": int,               # nombre de dossiers traités
-        "by_status": dict,          # statut -> nombre de dossiers
-        "issues_by_category": dict, # catégorie -> nombre de problèmes
-        "comparisons": list,        # comparaisons attendu/obtenu
-    }
-
-Une erreur sur un dossier ne doit JAMAIS interrompre le traitement des autres
-dossiers (voir « Edge cases » de :func:`process_all_cases`).
+« simulation pédagogique, sans usage diagnostique ».
 """
 
 from __future__ import annotations
 
 import os
+import re
 
 import documents
 import extraction
@@ -46,49 +43,132 @@ import validation
 from common import (
     ALL_STATUSES,
     DISCLAIMER,
-    PROJECT_DIR,
+    NON_EVALUABLE,
     REJETE,
-    load_config,
-    load_csv_rows,
     resolve_path,
 )
 
 
+def _construire_unites_connues(config: dict) -> list[str]:
+    """Réunit les symboles d'unités, alias et unités acceptées du catalogue."""
+    trouvees: set[str] = set()
+    for entree in config.get("units") or []:
+        if isinstance(entree, dict):
+            sym = str(entree.get("symbol") or "").strip()
+            if sym:
+                trouvees.add(sym)
+            for alias in entree.get("aliases") or []:
+                if str(alias).strip():
+                    trouvees.add(str(alias).strip())
+        elif isinstance(entree, str) and entree.strip():
+            trouvees.add(entree.strip())
+    for champ in config.get("fields") or []:
+        if isinstance(champ, dict):
+            for u in champ.get("accepted_units") or []:
+                if str(u).strip():
+                    trouvees.add(str(u).strip())
+            if champ.get("target_unit"):
+                trouvees.add(str(champ["target_unit"]).strip())
+    return sorted(trouvees)
+
+
+def _nettoyer_case_id(nom_base: str) -> str:
+    """Nettoie un nom de fichier en identifiant sûr pour les noms de rapports."""
+    base = os.path.splitext(os.path.basename(nom_base or "image"))[0]
+    base = re.sub(r"[^A-Za-z0-9_.-]+", "_", base).strip("._")
+    return base or "image"
+
+
+def _preparer_items(
+    items: list,
+    profile_id: str | None,
+    ocr_provider: str | None,
+    api_key: str | None,
+) -> list[dict]:
+    """Uniformise la liste d'entrées (chemins str ou dictionnaires) en items dicts."""
+    prepares: list[dict] = []
+    ids_utilises: set[str] = set()
+
+    for idx, brut in enumerate(items or []):
+        if isinstance(brut, str):
+            entree = {"image_path": brut}
+        elif isinstance(brut, dict):
+            entree = dict(brut)
+        else:
+            entree = {"image_path": "", "image_name": f"entree_{idx + 1}"}
+
+        chemin = entree.get("image_path") or ""
+        nom_original = entree.get("image_name") or (os.path.basename(chemin) if chemin else f"image_{idx + 1}")
+        base_id = _nettoyer_case_id(nom_original)
+        case_id = base_id
+        compteur = 2
+        while case_id in ids_utilises:
+            case_id = f"{base_id}_{compteur}"
+            compteur += 1
+        ids_utilises.add(case_id)
+
+        pid_item = entree.get("profile_id")
+        pid_effectif = pid_item if pid_item is not None else profile_id
+        if isinstance(pid_effectif, str):
+            pid_effectif = pid_effectif.strip() or None
+        else:
+            pid_effectif = None
+
+        prov_item = entree.get("ocr_provider")
+        prov_effectif = prov_item if prov_item is not None else ocr_provider
+        if isinstance(prov_effectif, str):
+            prov_effectif = prov_effectif.strip().lower() or None
+        else:
+            prov_effectif = None
+
+        prepares.append(
+            {
+                "case_id": case_id,
+                "image_name": str(nom_original),
+                "image_path": str(chemin) if chemin else "",
+                "profile_id": pid_effectif,
+                "ocr_provider": prov_effectif,
+                "api_key": entree.get("api_key") if entree.get("api_key") is not None else api_key,
+            }
+        )
+    return prepares
+
+
 def process_case(case: dict, config: dict, label_index: dict, rules: list[dict]) -> dict:
-    """Traite un seul dossier de bout en bout.
+    """Analyse une seule image de bout en bout via OCR (sans secours .txt).
 
     Args:
-        case: Une ligne du manifeste (``case_id``, ``image_path``, ...).
+        case: Dictionnaire décrivant l'image (``case_id``, ``image_path``,
+            ``image_name``, ``profile_id`` optionnel, ``ocr_provider`` optionnel).
         config: Dictionnaire de configuration.
-        label_index: Index ``libellé_normalisé -> field_id`` (catalogue).
+        label_index: Index ``libellé_normalisé -> field_id``.
         rules: Règles de vérification activées.
 
     Returns:
-        Un dictionnaire « résultat de dossier » (voir module). Le statut,
-        ``issues`` et ``rule_traces`` sont produits par ``validation.py``.
-
-    Edge cases:
-        Un dossier dont l'image est absente utilise la transcription de secours ;
-        un dossier sans texte exploitable n'extrait aucun champ et est marqué
-        ``NON_EVALUABLE`` par la validation, sans lever d'exception de lecture.
+        Un dictionnaire « résultat d'image » (voir module). ``status``, ``issues``
+        et ``rule_traces`` proviennent de ``validation.py``.
     """
     case = case or {}
     config = config or {}
-    case_id = case.get("case_id") or ""
-    image_path = case.get("image_path") or None
-    transcription_path = case.get("transcription_path") or None
+    case_id = case.get("case_id") or _nettoyer_case_id(case.get("image_name") or "image")
+    image_name = case.get("image_name") or (os.path.basename(case.get("image_path") or "") or case_id)
+    image_path = case.get("image_path") or ""
+    profile_id_explicite = case.get("profile_id")
+    ocr_provider = case.get("ocr_provider")
 
-    text_result = documents.get_text_for_case(
-        case_id, image_path, transcription_path, config
+    text_result = documents.extract_text_from_image(
+        image_path,
+        config=config,
+        provider=ocr_provider,
+        api_key=case.get("api_key"),
     )
 
     extracted_fields: list[dict] = []
     if text_result.get("success") and (text_result.get("text") or "").strip():
-        candidats = extraction.parse_text(text_result["text"])
+        unites_connues = _construire_unites_connues(config)
+        candidats = extraction.parse_text(text_result["text"], known_units=unites_connues)
         extracted_fields = extraction.match_fields(candidats, label_index)
 
-    # Transmettre l'unité cible du catalogue au normaliseur (conversion vers
-    # ``target_unit`` et blocage des dimensions incompatibles).
     try:
         catalogue = normalization.load_field_catalog(config)
     except Exception:
@@ -111,10 +191,16 @@ def process_case(case: dict, config: dict, label_index: dict, rules: list[dict])
     conversions = config.get("conversions") or []
     normalized_fields = normalization.normalize_fields(extracted_fields, units, conversions)
 
-    profil_id = case.get("profile_id")
+    profil_effectif = None
+    if profile_id_explicite and str(profile_id_explicite).strip():
+        profil_effectif = str(profile_id_explicite).strip()
+    else:
+        profil_effectif = validation.extraire_profil_du_texte(text_result.get("text") or "")
+
     case_result = {
         "case_id": case_id,
-        "profile_id": str(profil_id).strip() if profil_id and str(profil_id).strip() else None,
+        "image_name": str(image_name),
+        "profile_id": profil_effectif,
         "text_result": text_result,
         "extracted_fields": extracted_fields,
         "normalized_fields": normalized_fields,
@@ -129,95 +215,23 @@ def process_case(case: dict, config: dict, label_index: dict, rules: list[dict])
     if isinstance(valide, dict):
         resultat.update(valide)
 
-    # Garantir la présence de toutes les clés du contrat CaseResult.
     resultat["case_id"] = resultat.get("case_id") or case_id
+    resultat["image_name"] = resultat.get("image_name") or str(image_name)
     for cle in ("issues", "rule_traces", "warnings"):
         if resultat.get(cle) is None:
             resultat[cle] = []
     if resultat.get("normalized_fields") is None:
         resultat["normalized_fields"] = normalized_fields
     if resultat.get("status") is None:
-        resultat["status"] = ""
+        resultat["status"] = NON_EVALUABLE
     return resultat
 
 
-def process_all_cases(manifest_rows: list[dict], config: dict) -> list[dict]:
-    """Traite tous les dossiers listés dans le manifeste.
+def build_summary(results: list[dict]) -> dict:
+    """Construit la synthèse globale (comptes par statut et par type de problème).
 
-    Args:
-        manifest_rows: Lignes du manifeste (voir ``common.load_csv_rows``).
-        config: Dictionnaire de configuration.
-
-    Returns:
-        La liste des résultats de dossiers, dans l'ordre du manifeste.
-
-    Edge cases:
-        Si un dossier échoue, il est marqué ``REJETE`` avec une raison (dans
-        ``warnings`` et ``text_result["errors"]``), et le traitement des
-        dossiers suivants CONTINUE. Une liste vide renvoie une liste vide.
-    """
-    config = config or {}
-    warnings_globaux: list[str] = []
-
-    try:
-        catalogue = normalization.load_field_catalog(config)
-        label_index = normalization.build_label_index(catalogue)
-    except Exception as exc:
-        label_index = {}
-        warnings_globaux.append(f"Index du catalogue de champs indisponible : {exc}")
-
-    try:
-        rules = validation.load_rules(config)
-    except Exception as exc:
-        rules = []
-        warnings_globaux.append(f"Chargement des règles indisponible : {exc}")
-
-    resultats: list[dict] = []
-    for ligne in manifest_rows or []:
-        try:
-            resultat = process_case(ligne, config, label_index, rules)
-        except Exception as exc:
-            case_id = (ligne or {}).get("case_id", "") if isinstance(ligne, dict) else ""
-            raison = f"Échec du traitement du dossier : {type(exc).__name__} : {exc}"
-            resultat = {
-                "case_id": case_id,
-                "text_result": {
-                    "text": "",
-                    "success": False,
-                    "source": "unknown",
-                    "warnings": [],
-                    "errors": [raison],
-                },
-                "extracted_fields": [],
-                "normalized_fields": [],
-                "issues": [],
-                "rule_traces": [],
-                "status": REJETE,
-                "warnings": [raison],
-            }
-
-        for msg in warnings_globaux:
-            if msg not in resultat["warnings"]:
-                resultat["warnings"].append(msg)
-        resultats.append(resultat)
-
-    return resultats
-
-
-def build_summary(results: list[dict], comparisons: list[dict]) -> dict:
-    """Construit la synthèse globale à partir des résultats.
-
-    Args:
-        results: Liste de résultats de dossiers.
-        comparisons: Liste de comparaisons attendu/obtenu.
-
-    Returns:
-        Un dictionnaire « synthèse » (voir module). Les comptes par statut et
-        par catégorie de problème ne font qu'agréger les valeurs déjà produites.
-
-    Edge cases:
-        Une liste de résultats vide renvoie une synthèse à zéro (``total = 0``,
-        compteurs à ``0``), sans erreur.
+    Aucune comparaison à des statuts attendus n'est effectuée : il n'y a plus de
+    tests virtuels de référence.
     """
     results = results or []
     by_status = {statut: 0 for statut in ALL_STATUSES}
@@ -236,145 +250,189 @@ def build_summary(results: list[dict], comparisons: list[dict]) -> dict:
         "total": len(results),
         "by_status": by_status,
         "issues_by_category": issues_by_category,
-        "comparisons": list(comparisons or []),
     }
 
 
-def run_pipeline(config_path: str = "config.json") -> dict:
-    """Point d'entrée du traitement complet.
+def _signaler_doublons(items_preparés: list[dict], results: list[dict]) -> None:
+    """Ajoute un avertissement de doublon SHA-256 sans modifier les statuts."""
+    par_empreinte: dict[str, list[tuple[str, str]]] = {}
+    for item, res in zip(items_preparés, results):
+        chemin = item.get("image_path") or ""
+        if chemin and os.path.isfile(chemin):
+            try:
+                empreinte = documents.compute_file_hash(chemin)
+            except OSError:
+                continue
+            par_empreinte.setdefault(empreinte, []).append(
+                (res.get("case_id", ""), item.get("image_name") or "")
+            )
 
-    Lit la configuration et le manifeste, traite tous les dossiers, compare
-    avec les statuts attendus, construit la synthèse puis écrit les livrables
-    dans le dossier ``outputs_dir`` (rapports texte, CSV, JSON, graphiques PNG
-    et brouillon d'e-mail).
+    for groupe in par_empreinte.values():
+        if len(groupe) < 2:
+            continue
+        for cid, _ in groupe:
+            autres = [nom for autre_cid, nom in groupe if autre_cid != cid]
+            for res in results:
+                if res.get("case_id") == cid:
+                    res.setdefault("warnings", []).append(
+                        "Image identique (même empreinte SHA-256) à d'autres images du lot : "
+                        + ", ".join(sorted(set(autres)))
+                        + "."
+                    )
+
+
+def analyze_images(
+    items: list,
+    config: dict,
+    profile_id: str | None = None,
+    ocr_provider: str | None = None,
+    api_key: str | None = None,
+) -> dict:
+    """Analyse une liste d'images uploadées (chemins ou descripteurs dict).
 
     Args:
-        config_path: Chemin du fichier de configuration.
+        items: Liste de chemins d'images (``str``) ou de dictionnaires
+            ``{"image_path": ..., "image_name": ..., "profile_id"?: ...,
+            "ocr_provider"?: ...}``.
+        config: Configuration du projet (dictionnaire ``config.json``).
+        profile_id: Profil facultatif appliqué aux images qui n'en précisent pas
+            (ex. ``"bilan_sanguin"``). Si ``None``, auto-détection éventuelle
+            via une ligne « Profil : ... » dans l'image.
+        ocr_provider: Moteur OCR forcé pour ce lot (sinon ``config["ocr"]["provider"]``).
+        api_key: Clé API optionnelle utilisée uniquement en mémoire pour ce lot.
 
     Returns:
-        Un dictionnaire ``{"results": list, "summary": dict}``.
-
-    Raises:
-        FileNotFoundError: Si le fichier de configuration est introuvable.
+        ``{"disclaimer": DISCLAIMER, "results": [...], "summary": {...}}``.
 
     Edge cases:
-        Un manifeste vide produit des résultats et une synthèse vides, sans
-        erreur ; les fichiers de sortie sont tout de même générés.
+        Une liste vide renvoie des résultats vides et une synthèse à zéro. Toute
+        exception sur une image est isolée dans son résultat (statut ``REJETE``)
+        et n'interrompt pas les images suivantes.
     """
-    config = load_config(config_path)
+    config = config or {}
+    warnings_globaux: list[str] = []
 
-    manifest_path = resolve_path(config, "manifest")
-    manifest_rows = load_csv_rows(manifest_path)
-
-    results = process_all_cases(manifest_rows, config)
-
-    # Détection des images en doublon (même empreinte SHA-256) : signalée en
-    # avertissement sans jamais modifier le statut calculé par la validation.
     try:
-        chemins_par_cas: dict[str, str] = {}
-        for ligne in manifest_rows or []:
-            cid = (ligne or {}).get("case_id") or ""
-            img = (ligne or {}).get("image_path") or ""
-            if not cid or not img:
-                continue
-            chemin_img = img if os.path.isabs(img) else os.path.join(PROJECT_DIR, img)
-            if os.path.isfile(chemin_img):
-                chemins_par_cas[cid] = chemin_img
-        doublons = documents.find_duplicate_images(list(chemins_par_cas.values()))
-        if doublons:
-            for res in results:
-                cid = res.get("case_id", "")
-                img_cas = chemins_par_cas.get(cid)
-                if not img_cas:
-                    continue
-                for chemins in doublons.values():
-                    if img_cas in chemins:
-                        autres = [
-                            autre_cid
-                            for autre_cid, autre_img in chemins_par_cas.items()
-                            if autre_img in chemins and autre_cid != cid
-                        ]
-                        if autres:
-                            res.setdefault("warnings", []).append(
-                                "Image identique (même empreinte SHA-256) au(x) dossier(s) : "
-                                + ", ".join(sorted(autres))
-                                + "."
-                            )
+        catalogue = normalization.load_field_catalog(config)
+        label_index = normalization.build_label_index(catalogue)
+    except Exception as exc:
+        label_index = {}
+        warnings_globaux.append(f"Index du catalogue de champs indisponible : {exc}")
+
+    try:
+        rules = validation.load_rules(config)
+    except Exception as exc:
+        rules = []
+        warnings_globaux.append(f"Chargement des règles indisponible : {exc}")
+
+    items_preparés = _preparer_items(items, profile_id, ocr_provider, api_key)
+    resultats: list[dict] = []
+
+    for item in items_preparés:
+        try:
+            resultat = process_case(item, config, label_index, rules)
+        except Exception as exc:
+            raison = f"Échec du traitement de l'image : {type(exc).__name__} : {exc}"
+            resultat = {
+                "case_id": item["case_id"],
+                "image_name": item["image_name"],
+                "profile_id": item.get("profile_id"),
+                "text_result": {
+                    "text": "",
+                    "success": False,
+                    "source": "unknown",
+                    "provider": item.get("ocr_provider") or "",
+                    "warnings": [],
+                    "errors": [raison],
+                },
+                "extracted_fields": [],
+                "normalized_fields": [],
+                "issues": [],
+                "rule_traces": [],
+                "status": REJETE,
+                "warnings": [raison],
+            }
+
+        for msg in warnings_globaux:
+            if msg not in resultat["warnings"]:
+                resultat["warnings"].append(msg)
+        resultats.append(resultat)
+
+    try:
+        _signaler_doublons(items_preparés, resultats)
     except Exception:
         pass
 
-    expected_statuses: dict = {}
-    try:
-        expected_path = resolve_path(config, "expected_status")
-        expected_statuses = validation.load_expected_statuses(expected_path)
-    except Exception:
-        expected_statuses = {}
+    return {
+        "disclaimer": DISCLAIMER,
+        "results": resultats,
+        "summary": build_summary(resultats),
+    }
 
-    comparisons: list[dict] = []
-    for res in results:
-        cid = res.get("case_id", "")
-        statut = res.get("status", "")
-        comp = None
-        raison_erreur = "Comparaison attendu/obtenu indisponible."
-        try:
-            comp = validation.compare_expected_status(cid, statut, expected_statuses)
-        except Exception as exc:
-            comp = None
-            raison_erreur = f"Comparaison attendu/obtenu indisponible : {exc}"
-        if isinstance(comp, dict):
-            comparisons.append(comp)
-        else:
-            comparisons.append(
-                {
-                    "case_id": cid,
-                    "expected": expected_statuses.get(cid, ""),
-                    "actual": statut,
-                    "match": False,
-                    "explanation": raison_erreur,
-                }
-            )
 
-    summary = build_summary(results, comparisons)
+def save_results(analysis: dict, config: dict) -> dict:
+    """Écrit les rapports, exports CSV/JSON, graphiques et brouillon d'e-mail.
 
-    # Restitution : rapports, exports CSV/JSON, graphiques et brouillon d'e-mail.
-    outputs_dir = resolve_path(config, "outputs_dir")
+    Args:
+        analysis: Dictionnaire renvoyé par :func:`analyze_images` (ou contenant
+            au moins ``results`` et ``summary``).
+        config: Configuration du projet (clé ``paths.outputs_dir``).
+
+    Returns:
+        Un dictionnaire ``{"outputs_dir": str, "files": list[str]}`` listant les
+        fichiers écrits. Tous les rapports contiennent ``DISCLAIMER``.
+    """
+    analysis = analysis or {}
+    results = analysis.get("results") or []
+    summary = analysis.get("summary") or build_summary(results)
+
+    if (config.get("paths") or {}).get("outputs_dir"):
+        outputs_dir = resolve_path(config, "outputs_dir")
+    else:
+        from common import PROJECT_DIR
+
+        outputs_dir = os.path.join(PROJECT_DIR, "outputs")
     os.makedirs(outputs_dir, exist_ok=True)
+    fichiers: list[str] = []
 
     global_report_path = os.path.join(outputs_dir, "rapport_global.txt")
     with open(global_report_path, "w", encoding="utf-8") as fichier:
         fichier.write(reporting.build_summary_report(summary))
+    fichiers.append(global_report_path)
 
     rapports_dir = os.path.join(outputs_dir, "rapports")
     os.makedirs(rapports_dir, exist_ok=True)
-    csv_rows = []
     tous_les_problemes = []
     for res in results:
-        cid = res.get("case_id", "")
-        with open(os.path.join(rapports_dir, f"{cid}.txt"), "w", encoding="utf-8") as fichier:
+        cid = _nettoyer_case_id(res.get("case_id") or "image")
+        chemin_rapport = os.path.join(rapports_dir, f"{cid}.txt")
+        with open(chemin_rapport, "w", encoding="utf-8") as fichier:
             fichier.write(reporting.build_case_report(res))
-        text_res = res.get("text_result") or {}
-        csv_rows.append(
-            {
-                "case_id": cid,
-                "status": res.get("status", ""),
-                "text_source": text_res.get("source", ""),
-                "text_success": text_res.get("success", False),
-                "nb_extracted_fields": len(res.get("extracted_fields") or []),
-                "nb_issues": len(res.get("issues") or []),
-                "warnings": " ; ".join(str(w) for w in (res.get("warnings") or [])),
-            }
-        )
+        fichiers.append(chemin_rapport)
         tous_les_problemes.extend(res.get("issues") or [])
 
-    reporting.export_results_csv(csv_rows, os.path.join(outputs_dir, "resultats.csv"))
+    csv_path = os.path.join(outputs_dir, "resultats.csv")
+    reporting.export_results_csv(reporting.build_results_csv_rows(results), csv_path)
+    fichiers.append(csv_path)
+
+    json_path = os.path.join(outputs_dir, "resultats.json")
     reporting.export_results_json(
         {"disclaimer": DISCLAIMER, "results": results, "summary": summary},
-        os.path.join(outputs_dir, "resultats.json"),
+        json_path,
     )
-    reporting.make_status_chart(results, os.path.join(outputs_dir, "statuts.png"))
-    reporting.make_issue_chart(tous_les_problemes, os.path.join(outputs_dir, "problemes.png"))
+    fichiers.append(json_path)
 
+    statuts_png = os.path.join(outputs_dir, "statuts.png")
+    reporting.make_status_chart(results, statuts_png)
+    fichiers.append(statuts_png)
+
+    problemes_png = os.path.join(outputs_dir, "problemes.png")
+    reporting.make_issue_chart(tous_les_problemes, problemes_png)
+    fichiers.append(problemes_png)
+
+    brouillon_path = os.path.join(outputs_dir, "brouillon_email.txt")
     draft = reporting.build_email_draft(summary, global_report_path)
-    reporting.save_email_draft(draft, os.path.join(outputs_dir, "brouillon_email.txt"))
+    reporting.save_email_draft(draft, brouillon_path)
+    fichiers.append(brouillon_path)
 
-    return {"results": results, "summary": summary}
+    return {"outputs_dir": outputs_dir, "files": fichiers}

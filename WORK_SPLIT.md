@@ -1,5 +1,10 @@
 # Répartition du travail entre les deux développeurs
 
+> **Note d'évolution (pivot « vraies images + OCR »)** :
+> Le projet est désormais centré sur **l'upload d'images réelles analysées par OCR** (`app.py`, `main.py`, `pipeline.py`, `documents.py`).
+> Les éléments liés aux tests virtuels ont été supprimés : jeu de 40 dossiers fictifs (`data/`, `CASE_*`), `manifest.csv`, `expected_status.csv`, transcriptions `.txt` de secours, `scripts/generate_fictitious_cases.py`, `tests/` (`pytest`) et `VALIDATION_TESTS.md`.
+> Le tableau des rôles ci-dessous est conservé à titre indicatif pour l'organisation historique du code, mais plusieurs lignes reflètent l'ancienne architecture (notamment « transcription de secours » et « comparaison des statuts attendus », qui n'existent plus). Se référer au **`README.md`** à jour pour l'usage actuel.
+
 Ce document évite que les deux étudiants modifient les mêmes fichiers.
 
 > ⚠️ Rappel : « simulation pédagogique, sans usage diagnostique ».

@@ -1,7 +1,0 @@
-« simulation pédagogique, sans usage diagnostique »
-Profil : aucun
-Température : 36.8 C
-Poids : 70 kg
-SpO2 : 98 %
-Fréquence cardiaque : 72 bpm
-
