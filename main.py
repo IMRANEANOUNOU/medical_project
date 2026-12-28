@@ -52,6 +52,8 @@ Options :
     --ocr MOTEUR            Moteur OCR à utiliser parmi : {moteurs}.
     --profile PROFIL        Profil de vérification (ex. bilan_sanguin, bilan_general,
                             bilan_cardio, fiche_traumatisme) ou vide pour auto.
+    --api-key CLE           Clé API à utiliser pour cet appel uniquement (sinon lue
+                            depuis .env, l'environnement ou config.json).
     --config CHEMIN         Fichier de configuration JSON (défaut : config.json).
     --no-save               En CLI, n'écrit pas les fichiers dans outputs/.
 
@@ -74,6 +76,7 @@ def _parser_arguments(argv: list[str]) -> tuple[dict, str | None]:
         "dirs": [],
         "ocr": None,
         "profile": None,
+        "api-key": None,
         "config": os.path.join(PROJECT_DIR, "config.json"),
         "no_save": False,
         "help": False,
@@ -97,7 +100,7 @@ def _parser_arguments(argv: list[str]) -> tuple[dict, str | None]:
             opts["serve"] = True
         elif arg == "--no-save":
             opts["no_save"] = True
-        elif arg in ("--host", "--port", "--ocr", "--profile", "--config"):
+        elif arg in ("--host", "--port", "--ocr", "--profile", "--config", "--api-key"):
             val = _valeur_suivante(arg)
             cle = arg[2:]
             if cle == "port":
@@ -109,7 +112,7 @@ def _parser_arguments(argv: list[str]) -> tuple[dict, str | None]:
                 opts[cle] = val
         elif arg.startswith("--") and "=" in arg:
             nom, val = arg.split("=", 1)
-            if nom in ("--host", "--port", "--ocr", "--profile", "--config"):
+            if nom in ("--host", "--port", "--ocr", "--profile", "--config", "--api-key"):
                 if nom == "--port":
                     opts["port"] = int(val)
                 else:
@@ -221,6 +224,7 @@ def main(argv: list[str] | None = None) -> int:
         config,
         profile_id=opts["profile"],
         ocr_provider=opts["ocr"],
+        api_key=opts["api-key"],
     )
 
     print(DISCLAIMER)

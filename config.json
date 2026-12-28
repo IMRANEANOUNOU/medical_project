@@ -22,6 +22,9 @@
     "rapidocr_model_type": "small",
     "ocr_space_engine": "2",
     "ocr_space_language": "fre",
+    "ocr_space_api_key": "",
+    "mistral_api_key": "",
+    "google_vision_api_key": "",
     "mistral_model": "mistral-ocr-latest",
     "api_timeout_seconds": 60
   },

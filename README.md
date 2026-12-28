@@ -81,7 +81,30 @@ curl -X POST http://127.0.0.1:8000/api/analyze \
   -F "api_key=VOTRE_CLE_MISTRAL"
 ```
 
-Variables d'environnement lues automatiquement (ou placées dans un fichier **`.env`** à la racine du projet — déjà ignoré par `.gitignore`) :
+### Où mettre ma clé OCR.Space (ou Mistral / Google) ?
+
+Quatre emplacements sont possibles, du plus simple au plus permanent (ordre de priorité : **1 > 2 > 3 > 4**) :
+
+1. **Dans la page web (aucun fichier à modifier)** : sélectionnez `OCR.Space`, puis collez votre clé dans le champ **« Clé API pour cette analyse »** qui apparaît sous le sélecteur de moteur.
+2. **Dans le fichier `.env` à la racine du projet (recommandé — jamais envoyé sur git)** :
+   ```bash
+   cp .env.example .env
+   # puis éditez .env et écrivez : OCRSPACE_API_KEY=votre_cle
+   ```
+   Le fichier `.env` est relu automatiquement **à chaque requête** : même le serveur déjà lancé prend la clé en compte immédiatement, sans redémarrage.
+3. **Variable d'environnement du terminal** (avant de lancer `python main.py`) : `export OCRSPACE_API_KEY="votre_cle"` (ou en CLI ponctuelle : `python main.py --image photo.jpg --ocr ocr_space --api-key "votre_cle"`).
+4. **Directement dans `config.json`** : renseignez la clé `"ocr_space_api_key"` dans la section `"ocr"` :
+   ```json
+   "ocr": {
+     "enabled": true,
+     "provider": "ocr_space",
+     "ocr_space_api_key": "VOTRE_CLÉ_ICI",
+     ...
+   }
+   ```
+   ⚠️ `config.json` est suivi par **git** : si vous mettez une vraie clé ici, **ne la publiez pas sur GitHub** (`git push`) — videz le champ avant de committer. Préférez `.env` pour du durable.
+
+Variables d'environnement lues automatiquement (ou placées dans `.env`) :
 
 ```dotenv
 OCRSPACE_API_KEY=votre_cle_ocr_space
