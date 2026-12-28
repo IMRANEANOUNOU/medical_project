@@ -9,7 +9,7 @@ documents médicaux fictifs.**
 
 ---
 
-## 1. Présentation
+## 1. Présentation 
 
 Ce projet est un **squelette** prêt à être complété par **deux étudiants
 débutants**. Toutes les fonctions sont déjà déclarées (nom, paramètres, types,

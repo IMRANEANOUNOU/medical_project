@@ -6,7 +6,7 @@ Ce document évite que les deux étudiants modifient les mêmes fichiers.
 > Aucun diagnostic médical n'est produit par ce projet.
 
 ---
-
+ 
 ## 1. Rôles
 
 ### Développeur A — Documents et restitution

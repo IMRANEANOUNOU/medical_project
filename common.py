@@ -7,7 +7,6 @@ ATTENTION : « simulation pédagogique, sans usage diagnostique ».
 Ce programme ne produit AUCUN diagnostic médical : il vérifie seulement la
 cohérence de données fictives selon des règles configurées.
 
-Ce fichier est un SQUELETTE : les fonctions sont déclarées mais NON implémentées.
 Aucune classe n'est utilisée : uniquement des fonctions et des dictionnaires.
 """
 
@@ -48,9 +47,30 @@ def load_config(path: str = "config.json") -> dict:
         ValueError: Si le contenu du fichier n'est pas un objet JSON valide.
 
     Edge cases:
-        Un fichier vide doit provoquer une ``ValueError``.
+        Un fichier vide doit provoquer une ``ValueError``. Si un chemin relatif
+        n'existe pas dans le dossier courant, il est cherché dans ``PROJECT_DIR``.
     """
-    raise NotImplementedError("TODO: implement this function")
+    resolved = path
+    if not os.path.isabs(path) and not os.path.isfile(path):
+        candidate = os.path.join(PROJECT_DIR, path)
+        if os.path.isfile(candidate):
+            resolved = candidate
+
+    with open(resolved, "r", encoding="utf-8") as fichier:
+        contenu = fichier.read()
+
+    if not contenu.strip():
+        raise ValueError(f"Le fichier de configuration est vide : {resolved}")
+
+    try:
+        config = json.loads(contenu)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Configuration JSON invalide dans {resolved} : {exc}") from exc
+
+    if not isinstance(config, dict):
+        raise ValueError(f"Le fichier {resolved} doit contenir un objet JSON (dictionnaire).")
+
+    return config
 
 
 def load_csv_rows(path: str) -> list[dict[str, str]]:
@@ -69,7 +89,9 @@ def load_csv_rows(path: str) -> list[dict[str, str]]:
     Edge cases:
         Un fichier vide (sans en-tête) renvoie une liste vide.
     """
-    raise NotImplementedError("TODO: implement this function")
+    with open(path, "r", encoding="utf-8-sig", newline="") as fichier:
+        lecteur = csv.DictReader(fichier)
+        return [dict(ligne) for ligne in lecteur]
 
 
 def resolve_path(config: dict, key: str) -> str:
@@ -88,4 +110,7 @@ def resolve_path(config: dict, key: str) -> str:
     Edge cases:
         Un chemin déjà absolu est renvoyé tel quel.
     """
-    raise NotImplementedError("TODO: implement this function")
+    chemin = config["paths"][key]
+    if os.path.isabs(chemin):
+        return chemin
+    return os.path.normpath(os.path.join(PROJECT_DIR, chemin))

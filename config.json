@@ -22,21 +22,21 @@
       "rule_id": "RULE_MISSING_REQUIRED_FIELD",
       "enabled": true,
       "category": "missing_field",
-      "description": "TODO : signaler un champ obligatoire absent défini par un profil.",
+      "description": "Signaler un champ obligatoire absent selon la configuration et le profil du dossier.",
       "action": "A_VERIFIER"
     },
     {
       "rule_id": "RULE_UNKNOWN_UNIT",
       "enabled": true,
       "category": "unknown_unit",
-      "description": "TODO : bloquer le calcul du champ et marquer le dossier A_VERIFIER.",
+      "description": "Bloquer le calcul du champ concerné en cas d'unité inconnue et marquer le dossier A_VERIFIER.",
       "action": "A_VERIFIER"
     },
     {
       "rule_id": "RULE_CONTRADICTORY_VALUES",
       "enabled": true,
       "category": "contradictory_values",
-      "description": "TODO : conserver les valeurs contradictoires et marquer le dossier A_VERIFIER.",
+      "description": "Conserver les valeurs contradictoires sans les arbitrer et marquer le dossier A_VERIFIER.",
       "action": "A_VERIFIER"
     }
   ]
