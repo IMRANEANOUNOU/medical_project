@@ -1,0 +1,9 @@
+« simulation pédagogique, sans usage diagnostique »
+Profil : fiche_traumatisme
+Température : 36.5 C
+FC : 70 bpm
+SpO2 : 99 %
+Douleur : 2 pts
+Plaie ouverte : Oui
+Saignement actif : Non
+

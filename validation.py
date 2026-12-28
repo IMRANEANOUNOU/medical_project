@@ -157,12 +157,17 @@ def load_expected_statuses(path: str) -> dict:
     return statuts
 
 
-def find_missing_required_fields(fields: list[dict], rules: list[dict]) -> list[dict]:
+def find_missing_required_fields(
+    fields: list[dict], rules: list[dict], profile_id: str | None = None
+) -> list[dict]:
     """Détecte les champs obligatoires absents.
 
     Args:
         fields: Liste de champs extraits (voir ``extraction.py``).
         rules: Règles activées (catégorie ``missing_field``).
+        profile_id: Profil explicite du dossier (ex. colonne ``profile_id`` du
+            manifeste). Si absent ou vide, le profil est cherché dans le texte
+            des champs (ligne « Profil : ... »).
 
     Returns:
         La liste des problèmes correspondants (voir module).
@@ -179,7 +184,9 @@ def find_missing_required_fields(fields: list[dict], rules: list[dict]) -> list[
         return []
 
     presents: set[str] = set()
-    profil_detecte = ""
+    profil_detecte = (profile_id or "").strip().lower()
+    if profil_detecte == "aucun":
+        profil_detecte = ""
     for champ in fields or []:
         if not isinstance(champ, dict):
             continue
@@ -424,13 +431,19 @@ def _find_impossible_values(
     return problemes
 
 
-def build_issues(fields: list[dict], normalized_fields: list[dict], rules: list[dict]) -> list[dict]:
+def build_issues(
+    fields: list[dict],
+    normalized_fields: list[dict],
+    rules: list[dict],
+    profile_id: str | None = None,
+) -> list[dict]:
     """Construit la liste complète des problèmes d'un dossier.
 
     Args:
         fields: Liste de champs extraits.
         normalized_fields: Liste de champs normalisés.
         rules: Règles activées.
+        profile_id: Profil explicite du dossier (facultatif).
 
     Returns:
         La liste des problèmes, toutes catégories confondues.
@@ -439,7 +452,7 @@ def build_issues(fields: list[dict], normalized_fields: list[dict], rules: list[
         Un dossier sans problème renvoie une liste vide.
     """
     problemes: list[dict] = []
-    problemes.extend(find_missing_required_fields(fields, rules))
+    problemes.extend(find_missing_required_fields(fields, rules, profile_id))
     problemes.extend(find_unknown_units(normalized_fields, rules))
     problemes.extend(find_contradictory_values(fields, rules))
     problemes.extend(_find_impossible_values(fields, normalized_fields, rules))
@@ -467,7 +480,7 @@ def evaluate_rule(rule: dict, data: dict) -> dict:
     normalized_fields = data.get("normalized_fields") or []
 
     if categorie == "missing_field":
-        problemes = find_missing_required_fields(fields, [rule])
+        problemes = find_missing_required_fields(fields, [rule], data.get("profile_id"))
     elif categorie == "unknown_unit":
         problemes = find_unknown_units(normalized_fields, [rule])
     elif categorie == "contradictory_values":
@@ -575,15 +588,16 @@ def validate_case(case_result: dict, rules: list[dict]) -> dict:
     normalized_fields = resultat.get("normalized_fields") or []
     text_result = resultat.get("text_result") or {}
 
-    issues = build_issues(fields, normalized_fields, rules or [])
+    profile_id = resultat.get("profile_id")
+    issues = build_issues(fields, normalized_fields, rules or [], profile_id=profile_id)
     traces = evaluate_rules(
         rules or [],
-        {"fields": fields, "normalized_fields": normalized_fields},
+        {"fields": fields, "normalized_fields": normalized_fields, "profile_id": profile_id},
     )
     statut = compute_status(issues, text_result, rules or [])
 
     # Si du texte a été lu mais qu'aucun champ n'est reconnu ni numérique (ex. note administrative pure)
-    if statut == COHERENT_SELON_REGLES and fields:
+    if statut == COHERENT_SELON_REGLES:
         a_mesure = any(
             (isinstance(f, dict) and (f.get("field_id") or f.get("number") is not None))
             for f in fields

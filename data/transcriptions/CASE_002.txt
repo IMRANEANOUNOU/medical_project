@@ -1,0 +1,8 @@
+« simulation pédagogique, sans usage diagnostique »
+Profil : bilan_general
+Température : 98.6 F
+Poids : 68500 g
+Taille : 1.72 m
+Pouls : 70 bpm
+Fièvre signalée : Non
+

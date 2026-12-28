@@ -458,8 +458,18 @@ def test_run_pipeline_writes_outputs(tmp_path, fake_b_functions):
         pipeline.run_pipeline(str(tmp_path / "config_absente.json"))
 
 
-def test_run_pipeline_with_unimplemented_b_still_completes(tmp_path):
-    """Même si B lève NotImplementedError, le pipeline ne plante pas globalement."""
+def test_run_pipeline_with_unimplemented_b_still_completes(tmp_path, monkeypatch):
+    """Même si une fonction de B lève NotImplementedError, le pipeline continue.
+
+    B étant désormais implémenté, on simule explicitement un module non
+    implémenté (ou en échec sur chaque dossier) pour tester l'isolation des
+    erreurs par dossier.
+    """
+    def leve_not_implemented(*args, **kwargs):
+        raise NotImplementedError("TODO: implement this function")
+
+    monkeypatch.setattr(validation, "validate_case", leve_not_implemented)
+
     manifest = tmp_path / "manifest.csv"
     manifest.write_text("case_id,image_path,transcription_path\nCASE_001,,\nCASE_002,,\n", encoding="utf-8")
     cfg = {

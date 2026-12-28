@@ -1,0 +1,7 @@
+« simulation pédagogique, sans usage diagnostique »
+Profil : bilan_sanguin
+Glycémie : 105 mg/dL
+Hémoglobine : 135 g/L
+Cholestérol : 190 mg/dL
+À jeun : Oui
+

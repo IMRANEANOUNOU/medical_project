@@ -32,7 +32,7 @@ Le sujet n° 9 impose trois vérifications explicites :
 ## 3. Vérification de calculs à la main (`Calcul à la main`)
 
 ### Calcul 1 — Conversion de température (`CASE_002` : `98.6 F` → `C`)
-* **Formule physique configurée (`config_proposed.json`) :**
+* **Formule physique configurée (`config.json`) :**
   $$T_{°C} = T_{°F} \times \frac{5}{9} - \frac{32 \times 5}{9} = \frac{T_{°F} - 32}{1.8}$$
 * **Calcul manuel :**
   $$T_{°C} = \frac{98.6 - 32}{1.8} = \frac{66.6}{1.8} = 37.0\text{ C}$$
@@ -47,12 +47,29 @@ Le sujet n° 9 impose trois vérifications explicites :
 
 ---
 
-## 4. Résultats des tests automatisés (`pytest`)
+## 4. Résultats des tests automatisés (`pytest`) et intégration A + B
 
-Commande exécutée :
+Commande exécutée (après fusion de `dev-b` dans `main` et intégration) :
 ```bash
 pytest -v
 ```
 * **Tests Développeur B (`tests/test_normalization_validation.py`) :** 12/12 réussis (`PASSED`).
-* **Tests Développeur A (`tests/test_common_documents_extraction.py` + `tests/test_reporting_pipeline_main.py`) :** 29/30 réussis (`PASSED`) ; le seul échec concerne `test_run_pipeline_with_unimplemented_b_still_completes`, conçu avant l'implémentation du Développeur B pour vérifier la tolérance à `NotImplementedError`.
-* **Exécution complète sur les 40 dossiers (`python3 main.py --config config_proposed.json`) :** 40/40 statuts conformes à `data/expected_status.csv`.
+* **Tests Développeur A (`tests/test_common_documents_extraction.py` + `tests/test_reporting_pipeline_main.py`) :** 30/30 réussis (`PASSED`). Le test `test_run_pipeline_with_unimplemented_b_still_completes` simule désormais explicitement un `NotImplementedError` via `monkeypatch` afin de continuer à vérifier l'isolation des erreurs par dossier une fois B implémenté.
+* **Tests d'intégration de bout en bout (`tests/test_full_integration.py`) :** 3/3 réussis (`PASSED`).
+* **Total : 45/45 tests réussis.**
+
+### Points d'intégration réalisés par le Responsable de l'intégration (A)
+* **`config.json` unique :** le contenu proposé par B dans `config_proposed.json` (champs, unités, conversions, profils, 4 règles dont `impossible_value`) a été intégré dans `config.json` ; `config_proposed.json` a été supprimé pour éviter toute divergence.
+* **Fichiers des 40 dossiers fictifs :** les fichiers `.txt` et `.jpg` locaux de B étaient exclus par `.gitignore` et n'avaient pas été poussés. Ils ont été reconstruits conformément aux notes de `data/manifest.csv` et à `VALIDATION_TESTS.md`, rendus versionnables dans `.gitignore`, et sont régénérables via `python scripts/generate_fictitious_cases.py`.
+* **Interface pipeline ↔ normalisation :** `pipeline.process_case` transmet désormais `target_unit` du catalogue aux champs reconnus (conversion vers l'unité cible et blocage des dimensions incompatibles comme `CASE_016`) et le `profile_id` du manifeste à `validation.validate_case` (avec repli sur la ligne `Profil : ...` du texte).
+* **Images corrompues :** `documents.run_ocr` force le décodage Pillow ; une image existante mais corrompue est marquée `rejected = True` (« Image corrompue ou illisible »), ce qui permet à `validation.compute_status` de la distinguer d'un simple manque de texte (`REJETE` vs `NON_EVALUABLE`).
+* **Doublons d'images :** `pipeline.run_pipeline` détecte les images identiques par SHA-256 (`CASE_010` doublon de `CASE_001`) et le signale en avertissement sans modifier le statut.
+
+### Exécution complète réelle (`python3 main.py`, OCR activé dans `config.json`)
+* **Commande :** `python3 main.py` (utilise `config.json` par défaut).
+* **Résultat :** 40 dossiers traités sans interruption, **40/40 statuts conformes à `data/expected_status.csv`** :
+  * `COHERENT_SELON_REGLES` : 16 dossiers
+  * `A_VERIFIER` : 20 dossiers
+  * `NON_EVALUABLE` : 3 dossiers (`CASE_028`, `CASE_039`, `CASE_040`)
+  * `REJETE` : 1 dossier (`CASE_036`)
+* Si Tesseract n'est pas installé sur la machine, chaque image valide bascule automatiquement sur sa transcription `.txt` (`source = transcription_file`), sauf `CASE_036` dont l'image corrompue est détectée par Pillow (`REJETE`).

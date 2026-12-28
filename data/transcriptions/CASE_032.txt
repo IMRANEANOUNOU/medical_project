@@ -1,0 +1,6 @@
+« simulation pédagogique, sans usage diagnostique »
+Profil : fiche_traumatisme
+Température : 37.0 C
+Fréquence cardiaque : 82 bpm
+SpO2 : 96 %
+

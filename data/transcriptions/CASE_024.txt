@@ -1,0 +1,6 @@
+« simulation pédagogique, sans usage diagnostique »
+Profil : bilan_cardio
+Pression systolique : 120 mmHg
+Pression diastolique : 80 mmHg
+Fréquence cardiaque : 72 bpm
+

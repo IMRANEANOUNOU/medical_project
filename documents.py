@@ -14,6 +14,7 @@ Formes de dictionnaires échangées (contrat simple) :
         "source": str,      # "image_ocr" | "transcription_file" | "unknown"
         "warnings": list,   # avertissements (liste de chaînes)
         "errors": list,     # erreurs (liste de chaînes)
+        "rejected": bool,   # optionnel : True si une image existante est corrompue
     }
 """
 
@@ -166,7 +167,10 @@ def run_ocr(image_path: str, language: str = "fra+eng") -> dict:
     Edge cases:
         Si Tesseract n'est pas installé, l'image est introuvable, illisible ou
         si aucun texte n'est extrait, ``success`` vaut ``False`` et ``text``
-        vaut ``""`` afin de permettre la transcription de secours.
+        vaut ``""`` afin de permettre la transcription de secours. Une image
+        existante mais corrompue (non décodable par Pillow) reçoit en outre
+        ``rejected = True`` pour que la validation puisse la distinguer d'un
+        simple document sans texte (``REJETE`` vs ``NON_EVALUABLE``).
     """
     resultat = {
         "text": "",
@@ -185,6 +189,16 @@ def run_ocr(image_path: str, language: str = "fra+eng") -> dict:
         from PIL import Image
     except ImportError as exc:
         resultat["errors"].append(f"Bibliothèque OCR non disponible (pytesseract/Pillow) : {exc}")
+        return resultat
+
+    try:
+        with Image.open(image_path) as image:
+            image.load()
+    except Exception as exc:
+        resultat["rejected"] = True
+        resultat["errors"].append(
+            f"Image corrompue ou illisible : '{image_path}' ({exc})"
+        )
         return resultat
 
     try:
@@ -278,6 +292,7 @@ def get_text_for_case(
         exception n'est levée.
     """
     warnings: list[str] = []
+    image_rejetee = False
     config = config or {}
     ocr_config = config.get("ocr") or {}
     ocr_enabled = ocr_config.get("enabled", True)
@@ -289,6 +304,8 @@ def get_text_for_case(
             ocr_result = run_ocr(chemin_image, language=language)
         except Exception as exc:  # sécurité : l'OCR ne doit jamais bloquer le dossier
             ocr_result = {"text": "", "success": False, "errors": [str(exc)]}
+        if ocr_result.get("rejected"):
+            image_rejetee = True
         if ocr_result.get("success") and ocr_result.get("text", "").strip():
             return {
                 "text": ocr_result["text"],
@@ -346,10 +363,17 @@ def get_text_for_case(
 
     if not errors:
         errors.append(f"Aucune source de texte disponible pour le dossier '{case_id}'.")
-    return {
+    if image_rejetee:
+        errors.append(
+            f"Image corrompue ou illisible et aucune transcription exploitable pour '{case_id}' : dossier à rejeter."
+        )
+    resultat_echec = {
         "text": "",
         "success": False,
         "source": "unknown",
         "warnings": warnings,
         "errors": errors,
     }
+    if image_rejetee:
+        resultat_echec["rejected"] = True
+    return resultat_echec

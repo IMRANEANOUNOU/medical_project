@@ -1,0 +1,9 @@
+« simulation pédagogique, sans usage diagnostique »
+Profil : bilan_sanguin
+Glycémie : 1.00 g/L
+Hémoglobine : 135 g/L
+Cholestérol : 1.80 g/L
+À jeun : Oui
+Anticoagulant : Non
+Prélèvement conforme : Oui
+

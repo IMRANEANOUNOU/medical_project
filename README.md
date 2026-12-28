@@ -11,13 +11,10 @@ documents médicaux fictifs.**
 
 ## 1. Présentation 
 
-Ce projet est un **squelette** prêt à être complété par **deux étudiants
-débutants**. Toutes les fonctions sont déjà déclarées (nom, paramètres, types,
-docstring) mais **non implémentées** : chaque corps contient seulement
-
-```python
-raise NotImplementedError("TODO: implement this function")
-```
+Ce projet est **implémenté et intégré** par deux développeurs (Développeur A :
+documents, extraction, restitution et intégration ; Développeur B : catalogue,
+normalisation, validation et règles). Le détail des tests de validation et des
+8 cas de référence se trouve dans **`VALIDATION_TESTS.md`**.
 
 Le projet est **volontairement simple** : **programmation procédurale**
 (fonctions + dictionnaires), **aucune classe**, aucun héritage, aucune
@@ -59,16 +56,20 @@ medical_diagnostic_demo/
 ├── validation.py       # validation + règles + statuts attendus    (Dév B)
 ├── pipeline.py         # orchestration                             (partagé)
 ├── main.py             # ligne de commande (CLI)                   (partagé)
-├── config.json         # configuration unique
+├── config.json         # configuration unique (champs, unités, conversions, profils, règles)
 ├── requirements.txt
 ├── README.md
 ├── WORK_SPLIT.md
+├── VALIDATION_TESTS.md         # 8 cas de test documentés et vérifications manuelles
+├── scripts/
+│   └── generate_fictitious_cases.py  # régénère les 40 dossiers fictifs (.txt + .jpg)
+├── tests/                      # tests unitaires (A, B) et tests d'intégration bout en bout
 ├── data/
 │   ├── manifest.csv            # 40 dossiers fictifs (CASE_001 → CASE_040)
-│   ├── expected_status.csv     # statuts attendus à remplir
-│   ├── images/inbox/           # images fictives (.jpg/.jpeg/.png)
+│   ├── expected_status.csv     # statuts attendus
+│   ├── images/inbox/           # images fictives (.jpg)
 │   └── transcriptions/         # transcriptions de secours (.txt)
-└── outputs/                    # résultats générés (rapports, CSV, PNG)
+└── outputs/                    # résultats générés (rapports, CSV, JSON, PNG, e-mail)
 ```
 
 ## 5. Responsabilité de chaque fichier
@@ -141,6 +142,13 @@ la transcription de secours (l'OCR renvoie alors `success = False`).
 3. (Optionnel) Déposer la transcription dans `data/transcriptions/`.
 4. Renseigner le statut attendu dans `data/expected_status.csv`.
 
+Les 40 dossiers fictifs de référence (`CASE_001` → `CASE_040`) sont fournis dans
+le dépôt et peuvent être régénérés à tout moment par :
+
+```bash
+python scripts/generate_fictitious_cases.py
+```
+
 **Ne jamais** utiliser de vraies données patients.
 
 ## 12. Configurer les champs, alias et unités
@@ -148,11 +156,14 @@ la transcription de secours (l'OCR renvoie alors `success = False`).
 Tout se fait dans **`config.json`**, sans modifier le code Python :
 
 - `fields` : identifiants de champs, libellés reconnus, synonymes, dimension,
-  unités acceptées.
+  unités acceptées, unité cible (`target_unit`) et bornes fictives de plausibilité
+  (`min_possible`, `max_possible`).
 - `units` : unités connues et leur dimension.
-- `conversions` : conversions **explicites** (facteur ou formule). On
-  **n'invente jamais** de facteur et on ne convertit jamais entre dimensions
+- `conversions` : conversions **explicites** (`from`, `to`, `factor`, `offset`).
+  On **n'invente jamais** de facteur et on ne convertit jamais entre dimensions
   différentes.
+- `rules` : règles activables (`enabled`) des catégories `missing_field`,
+  `unknown_unit`, `contradictory_values` et `impossible_value`.
 
 ## 13. Ajouter un profil de document (optionnel)
 
@@ -162,28 +173,47 @@ pas obligatoire** : un document inconnu n'est jamais rejeté automatiquement.
 
 ## 14. Lancer les tests
 
-Le squelette ne contient pas encore de tests (par choix de simplicité). Ils
-pourront être ajoutés plus tard avec `pytest` :
+Les tests unitaires (A et B) et les tests d'intégration de bout en bout sont
+dans `tests/` :
 
 ```bash
 pip install pytest
-pytest
+pytest -v
 ```
 
-## 15. Lancer l'application (une fois implémentée)
+## 15. Lancer l'application
+
+Depuis le dossier du projet :
 
 ```bash
-python medical_diagnostic_demo/main.py          # traiter tous les dossiers
-python medical_diagnostic_demo/main.py --help   # afficher l'aide
+python main.py                              # traiter tous les dossiers (config.json)
+python main.py --help                       # afficher l'aide
+python main.py --config autre_config.json   # utiliser une autre configuration
 ```
 
-Les résultats seront écrits dans `outputs/` (rapports, CSV, JSON, graphiques,
-brouillon d'e-mail).
+On peut aussi lancer `python medical_diagnostic_demo/main.py` depuis le dossier
+parent.
+
+Les résultats sont écrits dans `outputs/` :
+
+- `rapport_global.txt` et `rapports/CASE_xxx.txt` (rapports texte) ;
+- `resultats.csv` et `resultats.json` (exports) ;
+- `statuts.png` et `problemes.png` (graphiques) ;
+- `brouillon_email.txt` (brouillon d'e-mail, jamais envoyé automatiquement).
+
+Tous les rapports affichent **« simulation pédagogique, sans usage diagnostique »**.
 
 ## 16. Limites connues
 
-- Projet **à l'état de squelette** : aucune fonction n'est implémentée.
-- Aucune conclusion médicale, aucun seuil médical, aucune donnée réelle.
-- L'OCR nécessite l'installation externe de Tesseract.
-- Les conversions d'unités doivent être déclarées explicitement dans la
-  configuration.
+- Aucune conclusion médicale : les statuts (`COHERENT_SELON_REGLES`,
+  `A_VERIFIER`, `NON_EVALUABLE`, `REJETE`) sont uniquement des statuts
+  techniques de vérification selon les règles configurées.
+- Les bornes `min_possible` / `max_possible` de `config.json` servent uniquement
+  à tester la règle fictive `impossible_value` : ce ne sont **pas** des normes
+  médicales ni des seuils diagnostiques.
+- Sans Tesseract installé, l'OCR renvoie `success = False` et le programme
+  utilise automatiquement les transcriptions `.txt` de secours. Une image
+  corrompue sans transcription est isolée en `REJETE` sans arrêter le lot.
+- Les conversions d'unités ne sont faites que si elles sont déclarées
+  explicitement dans la configuration ; toute unité inconnue bloque le calcul
+  du champ concerné tout en conservant la valeur et l'unité d'origine.

@@ -9,9 +9,3 @@ venv/
 # Sorties générées
 outputs/*
 !outputs/.gitkeep
-
-# Données d'exemple et images (fichiers locaux)
-data/images/inbox/*
-!data/images/inbox/.gitkeep
-data/transcriptions/*
-!data/transcriptions/.gitkeep

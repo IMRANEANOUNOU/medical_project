@@ -1,0 +1,8 @@
+« simulation pédagogique, sans usage diagnostique »
+Profil : bilan_general
+Température : 37.0 C
+Température : 39.8 C
+Poids : 70 kg
+Taille : 175 cm
+Fréquence cardiaque : 72 bpm
+

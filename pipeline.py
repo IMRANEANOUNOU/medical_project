@@ -46,6 +46,7 @@ import validation
 from common import (
     ALL_STATUSES,
     DISCLAIMER,
+    PROJECT_DIR,
     REJETE,
     load_config,
     load_csv_rows,
@@ -86,12 +87,34 @@ def process_case(case: dict, config: dict, label_index: dict, rules: list[dict])
         candidats = extraction.parse_text(text_result["text"])
         extracted_fields = extraction.match_fields(candidats, label_index)
 
+    # Transmettre l'unité cible du catalogue au normaliseur (conversion vers
+    # ``target_unit`` et blocage des dimensions incompatibles).
+    try:
+        catalogue = normalization.load_field_catalog(config)
+    except Exception:
+        catalogue = {}
+    if isinstance(catalogue, dict) and extracted_fields:
+        enrichis_cible = []
+        for champ in extracted_fields:
+            copie = dict(champ)
+            definition = catalogue.get(copie.get("field_id") or "")
+            if (
+                isinstance(definition, dict)
+                and definition.get("target_unit")
+                and "target_unit" not in copie
+            ):
+                copie["target_unit"] = definition["target_unit"]
+            enrichis_cible.append(copie)
+        extracted_fields = enrichis_cible
+
     units = config.get("units") or []
     conversions = config.get("conversions") or []
     normalized_fields = normalization.normalize_fields(extracted_fields, units, conversions)
 
+    profil_id = case.get("profile_id")
     case_result = {
         "case_id": case_id,
+        "profile_id": str(profil_id).strip() if profil_id and str(profil_id).strip() else None,
         "text_result": text_result,
         "extracted_fields": extracted_fields,
         "normalized_fields": normalized_fields,
@@ -244,6 +267,41 @@ def run_pipeline(config_path: str = "config.json") -> dict:
     manifest_rows = load_csv_rows(manifest_path)
 
     results = process_all_cases(manifest_rows, config)
+
+    # Détection des images en doublon (même empreinte SHA-256) : signalée en
+    # avertissement sans jamais modifier le statut calculé par la validation.
+    try:
+        chemins_par_cas: dict[str, str] = {}
+        for ligne in manifest_rows or []:
+            cid = (ligne or {}).get("case_id") or ""
+            img = (ligne or {}).get("image_path") or ""
+            if not cid or not img:
+                continue
+            chemin_img = img if os.path.isabs(img) else os.path.join(PROJECT_DIR, img)
+            if os.path.isfile(chemin_img):
+                chemins_par_cas[cid] = chemin_img
+        doublons = documents.find_duplicate_images(list(chemins_par_cas.values()))
+        if doublons:
+            for res in results:
+                cid = res.get("case_id", "")
+                img_cas = chemins_par_cas.get(cid)
+                if not img_cas:
+                    continue
+                for chemins in doublons.values():
+                    if img_cas in chemins:
+                        autres = [
+                            autre_cid
+                            for autre_cid, autre_img in chemins_par_cas.items()
+                            if autre_img in chemins and autre_cid != cid
+                        ]
+                        if autres:
+                            res.setdefault("warnings", []).append(
+                                "Image identique (même empreinte SHA-256) au(x) dossier(s) : "
+                                + ", ".join(sorted(autres))
+                                + "."
+                            )
+    except Exception:
+        pass
 
     expected_statuses: dict = {}
     try:

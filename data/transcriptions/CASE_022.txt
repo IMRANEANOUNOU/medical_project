@@ -1,0 +1,8 @@
+« simulation pédagogique, sans usage diagnostique »
+Profil : bilan_cardio
+PAS : 118 mmHg
+Tension diastolique : 78 mmHg
+Pouls : 68 bpm
+Saturation : 97 %
+Au repos : Oui
+
