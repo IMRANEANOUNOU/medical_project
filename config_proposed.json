@@ -1,0 +1,593 @@
+{
+  "paths": {
+    "images_dir": "data/images/inbox",
+    "transcriptions_dir": "data/transcriptions",
+    "manifest": "data/manifest.csv",
+    "expected_status": "data/expected_status.csv",
+    "outputs_dir": "outputs"
+  },
+  "images": {
+    "extensions": [
+      ".jpg",
+      ".jpeg",
+      ".png"
+    ]
+  },
+  "ocr": {
+    "enabled": true,
+    "language": "fra+eng"
+  },
+  "fields": [
+    {
+      "field_id": "temperature",
+      "labels": [
+        "Température",
+        "Temperature"
+      ],
+      "synonyms": [
+        "Temp",
+        "T°"
+      ],
+      "dimension": "temperature",
+      "accepted_units": [
+        "C",
+        "°C",
+        "F",
+        "°F"
+      ],
+      "target_unit": "C",
+      "min_possible": -20.0,
+      "max_possible": 60.0
+    },
+    {
+      "field_id": "weight",
+      "labels": [
+        "Poids"
+      ],
+      "synonyms": [
+        "Weight",
+        "Masse"
+      ],
+      "dimension": "mass",
+      "accepted_units": [
+        "kg",
+        "g"
+      ],
+      "target_unit": "kg",
+      "min_possible": 0.5,
+      "max_possible": 500.0
+    },
+    {
+      "field_id": "height",
+      "labels": [
+        "Taille"
+      ],
+      "synonyms": [
+        "Height"
+      ],
+      "dimension": "length",
+      "accepted_units": [
+        "cm",
+        "m"
+      ],
+      "target_unit": "cm",
+      "min_possible": 20.0,
+      "max_possible": 300.0
+    },
+    {
+      "field_id": "heart_rate",
+      "labels": [
+        "Fréquence cardiaque",
+        "Frequence cardiaque"
+      ],
+      "synonyms": [
+        "Pouls",
+        "FC",
+        "Heart rate"
+      ],
+      "dimension": "frequency",
+      "accepted_units": [
+        "bpm"
+      ],
+      "target_unit": "bpm",
+      "min_possible": 10.0,
+      "max_possible": 300.0
+    },
+    {
+      "field_id": "glucose",
+      "labels": [
+        "Glycémie",
+        "Glycemie"
+      ],
+      "synonyms": [
+        "Glucose"
+      ],
+      "dimension": "mass_concentration",
+      "accepted_units": [
+        "g/L",
+        "mg/dL"
+      ],
+      "target_unit": "g/L",
+      "min_possible": 0.01,
+      "max_possible": 30.0
+    },
+    {
+      "field_id": "hemoglobin",
+      "labels": [
+        "Hémoglobine",
+        "Hemoglobine"
+      ],
+      "synonyms": [
+        "Hb"
+      ],
+      "dimension": "mass_concentration",
+      "accepted_units": [
+        "g/dL",
+        "g/L"
+      ],
+      "target_unit": "g/L",
+      "min_possible": 5.0,
+      "max_possible": 400.0
+    },
+    {
+      "field_id": "cholesterol",
+      "labels": [
+        "Cholestérol",
+        "Cholesterol"
+      ],
+      "synonyms": [
+        "Chol"
+      ],
+      "dimension": "mass_concentration",
+      "accepted_units": [
+        "g/L",
+        "mg/dL"
+      ],
+      "target_unit": "g/L",
+      "min_possible": 0.1,
+      "max_possible": 20.0
+    },
+    {
+      "field_id": "creatinine",
+      "labels": [
+        "Créatinine",
+        "Creatinine"
+      ],
+      "synonyms": [
+        "Creat"
+      ],
+      "dimension": "mass_concentration",
+      "accepted_units": [
+        "mg/L",
+        "mg/dL"
+      ],
+      "target_unit": "g/L",
+      "min_possible": 0.0001,
+      "max_possible": 5.0
+    },
+    {
+      "field_id": "systolic_bp",
+      "labels": [
+        "Pression systolique"
+      ],
+      "synonyms": [
+        "Tension systolique",
+        "PAS"
+      ],
+      "dimension": "pressure",
+      "accepted_units": [
+        "mmHg"
+      ],
+      "target_unit": "mmHg",
+      "min_possible": 20.0,
+      "max_possible": 350.0
+    },
+    {
+      "field_id": "diastolic_bp",
+      "labels": [
+        "Pression diastolique"
+      ],
+      "synonyms": [
+        "Tension diastolique",
+        "PAD"
+      ],
+      "dimension": "pressure",
+      "accepted_units": [
+        "mmHg"
+      ],
+      "target_unit": "mmHg",
+      "min_possible": 10.0,
+      "max_possible": 250.0
+    },
+    {
+      "field_id": "spo2",
+      "labels": [
+        "SpO2"
+      ],
+      "synonyms": [
+        "Sp02",
+        "Saturation O2",
+        "Saturation 02",
+        "Saturation"
+      ],
+      "dimension": "percentage",
+      "accepted_units": [
+        "%"
+      ],
+      "target_unit": "%",
+      "min_possible": 0.0,
+      "max_possible": 100.0
+    },
+    {
+      "field_id": "pain_score",
+      "labels": [
+        "Niveau de douleur"
+      ],
+      "synonyms": [
+        "Douleur",
+        "EVA"
+      ],
+      "dimension": "score",
+      "accepted_units": [
+        "pts",
+        "/10"
+      ],
+      "target_unit": "pts",
+      "min_possible": 0.0,
+      "max_possible": 10.0
+    },
+    {
+      "field_id": "fever_reported",
+      "labels": [
+        "Fièvre signalée",
+        "Fievre signalee",
+        "Fievre signalée"
+      ],
+      "synonyms": [
+        "Fièvre"
+      ],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "known_allergy",
+      "labels": [
+        "Allergie connue"
+      ],
+      "synonyms": [
+        "Allergie"
+      ],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "ongoing_treatment",
+      "labels": [
+        "Traitement en cours"
+      ],
+      "synonyms": [
+        "Traitement"
+      ],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "fasting",
+      "labels": [
+        "À jeun",
+        "A jeun"
+      ],
+      "synonyms": [
+        "Jeûne",
+        "Ajeun",
+        "Àjeun"
+      ],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "anticoagulant",
+      "labels": [
+        "Anticoagulant"
+      ],
+      "synonyms": [],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "sample_compliant",
+      "labels": [
+        "Prélèvement conforme",
+        "Prelevement conforme",
+        "Prélevement conforme"
+      ],
+      "synonyms": [],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "at_rest",
+      "labels": [
+        "Au repos"
+      ],
+      "synonyms": [
+        "Repos"
+      ],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "shortness_of_breath",
+      "labels": [
+        "Essoufflement"
+      ],
+      "synonyms": [
+        "Dyspnée"
+      ],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "chest_pain",
+      "labels": [
+        "Douleur thoracique"
+      ],
+      "synonyms": [],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "open_wound",
+      "labels": [
+        "Plaie ouverte"
+      ],
+      "synonyms": [],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "reduced_mobility",
+      "labels": [
+        "Mobilité réduite",
+        "Mobilite reduite"
+      ],
+      "synonyms": [],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "imaging_requested",
+      "labels": [
+        "Imagerie demandée",
+        "Imagerie demandee"
+      ],
+      "synonyms": [],
+      "dimension": "boolean",
+      "accepted_units": []
+    },
+    {
+      "field_id": "active_bleeding",
+      "labels": [
+        "Saignement actif"
+      ],
+      "synonyms": [],
+      "dimension": "boolean",
+      "accepted_units": []
+    }
+  ],
+  "units": [
+    {
+      "symbol": "C",
+      "dimension": "temperature"
+    },
+    {
+      "symbol": "°C",
+      "dimension": "temperature"
+    },
+    {
+      "symbol": "F",
+      "dimension": "temperature"
+    },
+    {
+      "symbol": "°F",
+      "dimension": "temperature"
+    },
+    {
+      "symbol": "kg",
+      "dimension": "mass"
+    },
+    {
+      "symbol": "g",
+      "dimension": "mass"
+    },
+    {
+      "symbol": "cm",
+      "dimension": "length"
+    },
+    {
+      "symbol": "m",
+      "dimension": "length"
+    },
+    {
+      "symbol": "bpm",
+      "dimension": "frequency"
+    },
+    {
+      "symbol": "g/L",
+      "dimension": "mass_concentration"
+    },
+    {
+      "symbol": "mg/dL",
+      "dimension": "mass_concentration"
+    },
+    {
+      "symbol": "g/dL",
+      "dimension": "mass_concentration"
+    },
+    {
+      "symbol": "mg/L",
+      "dimension": "mass_concentration"
+    },
+    {
+      "symbol": "mmHg",
+      "dimension": "pressure"
+    },
+    {
+      "symbol": "%",
+      "dimension": "percentage"
+    },
+    {
+      "symbol": "pts",
+      "dimension": "score"
+    },
+    {
+      "symbol": "/10",
+      "dimension": "score"
+    }
+  ],
+  "conversions": [
+    {
+      "from": "°C",
+      "to": "C",
+      "factor": 1.0,
+      "offset": 0.0
+    },
+    {
+      "from": "F",
+      "to": "C",
+      "factor": 0.5555555556,
+      "offset": -17.7777777778
+    },
+    {
+      "from": "°F",
+      "to": "C",
+      "factor": 0.5555555556,
+      "offset": -17.7777777778
+    },
+    {
+      "from": "g",
+      "to": "kg",
+      "factor": 0.001,
+      "offset": 0.0
+    },
+    {
+      "from": "m",
+      "to": "cm",
+      "factor": 100.0,
+      "offset": 0.0
+    },
+    {
+      "from": "mg/dL",
+      "to": "g/L",
+      "factor": 0.01,
+      "offset": 0.0
+    },
+    {
+      "from": "g/dL",
+      "to": "g/L",
+      "factor": 10.0,
+      "offset": 0.0
+    },
+    {
+      "from": "mg/L",
+      "to": "g/L",
+      "factor": 0.001,
+      "offset": 0.0
+    },
+    {
+      "from": "/10",
+      "to": "pts",
+      "factor": 1.0,
+      "offset": 0.0
+    }
+  ],
+  "profiles": [
+    {
+      "profile_id": "bilan_general",
+      "required_fields": [
+        "temperature",
+        "weight",
+        "height",
+        "heart_rate"
+      ],
+      "optional_fields": [
+        "fever_reported",
+        "known_allergy",
+        "ongoing_treatment"
+      ]
+    },
+    {
+      "profile_id": "bilan_sanguin",
+      "required_fields": [
+        "glucose",
+        "hemoglobin",
+        "cholesterol"
+      ],
+      "optional_fields": [
+        "creatinine",
+        "fasting",
+        "anticoagulant",
+        "sample_compliant"
+      ]
+    },
+    {
+      "profile_id": "bilan_cardio",
+      "required_fields": [
+        "systolic_bp",
+        "diastolic_bp",
+        "heart_rate",
+        "spo2"
+      ],
+      "optional_fields": [
+        "at_rest",
+        "shortness_of_breath",
+        "chest_pain"
+      ]
+    },
+    {
+      "profile_id": "fiche_traumatisme",
+      "required_fields": [
+        "temperature",
+        "heart_rate",
+        "spo2",
+        "pain_score"
+      ],
+      "optional_fields": [
+        "open_wound",
+        "reduced_mobility",
+        "imaging_requested",
+        "active_bleeding"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "rule_id": "RULE_MISSING_REQUIRED_FIELD",
+      "enabled": true,
+      "category": "missing_field",
+      "description": "Signaler un champ obligatoire absent défini par le profil du dossier.",
+      "action": "A_VERIFIER"
+    },
+    {
+      "rule_id": "RULE_UNKNOWN_UNIT",
+      "enabled": true,
+      "category": "unknown_unit",
+      "description": "Bloquer le calcul du champ dont l'unité est inconnue ou incompatible et marquer A_VERIFIER.",
+      "action": "A_VERIFIER"
+    },
+    {
+      "rule_id": "RULE_CONTRADICTORY_VALUES",
+      "enabled": true,
+      "category": "contradictory_values",
+      "description": "Conserver les valeurs contradictoires (numériques ou Oui/Non) et marquer A_VERIFIER.",
+      "action": "A_VERIFIER"
+    },
+    {
+      "rule_id": "RULE_IMPOSSIBLE_VALUE",
+      "enabled": true,
+      "category": "impossible_value",
+      "description": "Signaler une valeur physiquement impossible (ex. poids négatif, SpO2 > 100%) et marquer A_VERIFIER.",
+      "action": "A_VERIFIER"
+    }
+  ]
+}
