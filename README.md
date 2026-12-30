@@ -41,6 +41,32 @@ La documentation interactive de l'API REST est disponible sur **http://127.0.0.1
 
 > **Confidentialité côté serveur** : les images uploadées sur le serveur web et les fichiers temporaires de compilation LaTeX sont placés dans des dossiers temporaires **supprimés automatiquement à la fin de chaque requête** (le PDF est renvoyé directement dans la réponse, rien n'est conservé sur le disque du serveur web). Seuls les exports générés en ligne de commande (`--image` / `--dir`) sont conservés dans `outputs/`.
 
+### Lancer l'interface Streamlit (alternative)
+
+Le projet propose aussi une interface **Streamlit** (`streamlit_app.py`) : scanner animé, upload d'images, 5 moteurs OCR, onglets Vérification / Vérifiés / Lot / E-mail HTML, sauvegardes classées en `verifies` et `a_verifier`.
+
+> **Erreur `No module named streamlit` ?** Cela arrive quand on lance `/usr/bin/python3` (le Python système) au lieu du virtualenv du projet **`.venv`**. Il faut activer `.venv` (ou appeler directement `.venv/bin/python`), et y installer les dépendances :
+
+```bash
+# 1. Installer les dépendances dans .venv (streamlit, pandas, altair sont dans requirements.txt)
+.venv/bin/python -m pip install -r requirements.txt
+
+# 2. Lancer Streamlit avec le Python de .venv
+source .venv/bin/activate
+python -m streamlit run streamlit_app.py
+
+# ou en une seule commande, sans activation :
+.venv/bin/python -m streamlit run streamlit_app.py
+```
+
+Ouvrez ensuite **http://localhost:8501** :
+
+- **Scanner** : importez une image (JPG, PNG, WEBP), choisissez le moteur OCR puis cliquez sur **Scanner**. Le **rapport PDF LaTeX** (`doc.tex`, une page A4) est compilé automatiquement à partir des résultats OCR et le bouton **« Rapport PDF (LaTeX) »** permet de le télécharger immédiatement (aucun fichier temporaire conservé sur le disque).
+- **Sauvegarder** : chaque dossier sauvegardé dans `outputs/sauvegardes/verifies/` ou `a_verifier/` contient aussi `rapport.pdf`, automatiquement inclus dans l'**Archive .zip** (et mis à jour après vérification/correction). Un bouton de téléchargement direct du PDF est aussi présent dans l'onglet **Vérifiés**.
+- **Lot complet** : après un traitement de lot, le bouton **« Télécharger rapport.pdf (LaTeX, 1 page) »** récupère `outputs/rapport.pdf`.
+
+Si LaTeX n'est pas installé, les résultats OCR s'affichent normalement et un message indique comment l'installer (`bash scripts/install_latex_local.sh` pour Tectonic sans sudo, ou TeX Live).
+
 ### Utilisation en ligne de commande (CLI)
 
 ```bash

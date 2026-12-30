@@ -26,6 +26,7 @@ import common
 import documents
 import extraction
 import normalization
+import pdf_report
 import pipeline
 import reporting
 import storage
@@ -638,6 +639,33 @@ def _charger_resultats_existants(outputs_dir: str) -> dict | None:
     return None
 
 
+def _generer_pdf_temporaire(analysis: dict, config: dict, prefixe_nom: str = "rapport_OCR") -> dict:
+    """Compile le rapport LaTeX dans un dossier temporaire puis le supprime du disque.
+
+    Retourne ``{"bytes": bytes|None, "filename": str, "info": dict}`` et ne lève
+    jamais d'exception : un échec LaTeX n'empêche pas l'affichage de l'OCR.
+    """
+    horodatage = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    nom_fichier = f"{prefixe_nom}_{horodatage}.pdf"
+    info = {"generated": False, "pages": None, "engine": None, "errors": [], "warnings": []}
+    pdf_bytes = None
+    try:
+        with tempfile.TemporaryDirectory(prefix="ocr_pdf_streamlit_") as dossier_pdf:
+            chemin_pdf = os.path.join(dossier_pdf, "rapport.pdf")
+            res_pdf = pdf_report.generer_pdf_rapport(analysis, chemin_pdf, config=config)
+            info["warnings"] = list(res_pdf.get("warnings") or [])
+            info["errors"] = list(res_pdf.get("errors") or [])
+            info["pages"] = res_pdf.get("pages")
+            info["engine"] = res_pdf.get("engine")
+            if res_pdf.get("success") and os.path.isfile(chemin_pdf):
+                with open(chemin_pdf, "rb") as f_pdf:
+                    pdf_bytes = f_pdf.read()
+                info["generated"] = True
+    except Exception as exc:  # pragma: no cover - garde-fou interface
+        info["errors"].append(f"Erreur inattendue PDF : {type(exc).__name__} : {exc}")
+    return {"bytes": pdf_bytes, "filename": nom_fichier, "info": info}
+
+
 def _construire_email_html(summary: dict, rapport_path: str) -> tuple[str, str]:
     by_status = summary.get("by_status") or {}
     issues_by_cat = summary.get("issues_by_category") or {}
@@ -849,6 +877,15 @@ def _onglet_scanner(config: dict) -> None:
                 "profile_id": profil_choisi or (res.get("profile_id") if res else ""),
             }
             st.session_state["last_scan_saved"] = None
+            if res is not None:
+                pack_pdf = _generer_pdf_temporaire(
+                    {"results": [res], "summary": pipeline.build_summary([res])},
+                    config,
+                    prefixe_nom="rapport_OCR",
+                )
+            else:
+                pack_pdf = {"bytes": None, "filename": "rapport_OCR.pdf", "info": {"errors": []}}
+            st.session_state["last_scan_pdf"] = pack_pdf
 
         res = st.session_state.get("last_scan_result")
         saved_entry = st.session_state.get("last_scan_saved")
@@ -912,6 +949,31 @@ def _onglet_scanner(config: dict) -> None:
                         f'<div class="ok-row">Sauvegardé dans « {dest} » (`{saved_entry.get("save_id")}`)</div>',
                         unsafe_allow_html=True,
                     )
+
+            pack_pdf = st.session_state.get("last_scan_pdf") or {}
+            pdf_bytes_scan = pack_pdf.get("bytes")
+            pdf_info_scan = pack_pdf.get("info") or {}
+            if pdf_bytes_scan:
+                col_dl_pdf, col_info_pdf = st.columns([1.15, 1.65])
+                with col_dl_pdf:
+                    st.download_button(
+                        "Rapport PDF (LaTeX)",
+                        data=pdf_bytes_scan,
+                        file_name=pack_pdf.get("filename") or "rapport_OCR.pdf",
+                        mime="application/pdf",
+                        icon=":material/picture_as_pdf:",
+                        width="stretch",
+                        key="dl_pdf_after_scan",
+                    )
+                with col_info_pdf:
+                    st.caption(
+                        f"PDF d'une page ({pdf_info_scan.get('pages') or 1} p., moteur `{pdf_info_scan.get('engine')}`) "
+                        "généré depuis `doc.tex` — simulation pédagogique, sans usage diagnostique."
+                    )
+            elif pdf_info_scan.get("errors"):
+                st.caption(f"PDF LaTeX non généré : {pdf_info_scan['errors'][0]}")
+                for avert in pdf_info_scan.get("warnings") or []:
+                    st.caption(f"Avertissement LaTeX : {avert}")
 
             convertis = [n for n in (res.get("normalized_fields") or []) if n.get("status") == "converted"]
             if convertis:
@@ -1066,11 +1128,13 @@ def _onglet_lot(config: dict) -> None:
         with st.spinner("Exécution de Data Test et extraction du tableau de bord..."):
             st.session_state["pipeline_output"] = _executer_data_test(config)
             st.toast("Data Test terminé — tableau de bord mis à jour !", icon=":material/check_circle:")
+        st.session_state.pop("lot_pdf_cache", None)
     elif lancer_lot and images_locales:
         with st.spinner("Analyse complète du lot en cours..."):
             analysis = pipeline.analyze_images(images_locales, config)
             pipeline.save_results(analysis, config)
             st.session_state["pipeline_output"] = analysis
+        st.session_state.pop("lot_pdf_cache", None)
 
     sortie = st.session_state.get("pipeline_output") or _charger_resultats_existants(outputs_dir)
     for col, nom, mime in [
@@ -1082,6 +1146,26 @@ def _onglet_lot(config: dict) -> None:
         if os.path.isfile(p):
             with open(p, "rb") as f:
                 col.download_button(nom, data=f.read(), file_name=nom, mime=mime, icon=":material/download:", width="stretch")
+
+    if sortie:
+        pdf_cache = st.session_state.get("lot_pdf_cache")
+        if pdf_cache is None:
+            chemin_rapport_pdf = os.path.join(outputs_dir, "rapport.pdf")
+            if os.path.isfile(chemin_rapport_pdf):
+                with open(chemin_rapport_pdf, "rb") as f_pdf:
+                    pdf_cache = {"bytes": f_pdf.read(), "filename": "rapport.pdf", "info": {}}
+            else:
+                pdf_cache = _generer_pdf_temporaire(sortie, config, prefixe_nom="rapport")
+            st.session_state["lot_pdf_cache"] = pdf_cache
+        if pdf_cache.get("bytes"):
+            st.download_button(
+                "Télécharger rapport.pdf (LaTeX, 1 page)",
+                data=pdf_cache["bytes"],
+                file_name=pdf_cache.get("filename") or "rapport.pdf",
+                mime="application/pdf",
+                icon=":material/picture_as_pdf:",
+                key="dl_pdf_lot",
+            )
 
     if not sortie:
         st.caption("Cliquez sur **Traiter le lot** pour analyser les images locales et générer la synthèse.")
@@ -1666,6 +1750,25 @@ def _onglet_verifies(config: dict) -> None:
             if st.button("Supprimer", icon=":material/delete:", width="stretch", key=f"del_v_{save_id}"):
                 storage.delete_saved_case(save_id, config)
                 st.rerun()
+
+        chemin_pdf_sauve = os.path.join(dossier_abs, "rapport.pdf")
+        if os.path.isfile(chemin_pdf_sauve):
+            with open(chemin_pdf_sauve, "rb") as f_pdf_sauve:
+                pdf_sauve_bytes = f_pdf_sauve.read()
+        else:
+            pdf_sauve_bytes = _generer_pdf_temporaire(
+                {"results": [paquet], "summary": {}}, config, prefixe_nom=save_id
+            )["bytes"]
+        if pdf_sauve_bytes:
+            st.download_button(
+                "Rapport PDF (LaTeX)",
+                data=pdf_sauve_bytes,
+                file_name=f"rapport_{save_id}.pdf",
+                mime="application/pdf",
+                icon=":material/picture_as_pdf:",
+                width="stretch",
+                key=f"dl_pdf_verifie_{save_id}",
+            )
 
     with vd:
         st.markdown(

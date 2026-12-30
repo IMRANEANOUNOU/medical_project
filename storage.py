@@ -11,7 +11,8 @@ Chaque archive contient :
 - ``case_data.json`` (valeurs originales préservées + historique de corrections) ;
 - ``fields.csv`` ;
 - ``rapport.txt`` ;
-- ``rapport_email.html``.
+- ``rapport_email.html`` ;
+- ``rapport.pdf`` (rapport LaTeX d'une page compilé depuis ``doc.tex``, si LaTeX est disponible).
 
 Aucune classe n'est utilisée : uniquement des fonctions et des dictionnaires.
 ATTENTION : « simulation pédagogique, sans usage diagnostique ».
@@ -30,6 +31,7 @@ import zipfile
 
 import common
 import normalization
+import pdf_report
 import reporting
 import validation
 from common import COHERENT_SELON_REGLES, DISCLAIMER, PROJECT_DIR
@@ -174,6 +176,19 @@ def _ecrire_fields_csv(case_result: dict, path: str) -> None:
             )
 
 
+def _ecrire_rapport_pdf(cas: dict, dossier: str, config: dict | None = None) -> bool:
+    """Écrit ``rapport.pdf`` (LaTeX une page) dans le dossier d'archive sans bloquer en cas d'échec."""
+    try:
+        res = pdf_report.generer_pdf_rapport(
+            {"results": [cas], "summary": {}},
+            os.path.join(dossier, "rapport.pdf"),
+            config=config or {},
+        )
+        return bool(res.get("success"))
+    except Exception:
+        return False
+
+
 def _synchroniser_index(racine: str, entries: list[dict]) -> None:
     index_path = os.path.join(racine, "index.json")
     with open(index_path, "w", encoding="utf-8") as f:
@@ -315,6 +330,9 @@ def save_complete_case(
     }
     with open(os.path.join(dossier, "case_data.json"), "w", encoding="utf-8") as f:
         json.dump(paquet_json, f, ensure_ascii=False, indent=2)
+
+    # 7. Rapport PDF LaTeX (doc.tex, une page)
+    _ecrire_rapport_pdf({**case_result, "case_id": paquet_json["case_id"]}, dossier, config)
 
     entree = {
         "save_id": save_id,
@@ -465,6 +483,7 @@ def promote_to_verified(save_id: str, edited_fields: list[dict], config: dict) -
     _ecrire_fields_csv(paquet, os.path.join(nouveau_dossier, "fields.csv"))
     with open(os.path.join(nouveau_dossier, "rapport_email.html"), "w", encoding="utf-8") as f:
         f.write(_construire_html_dossier(paquet, maintenant))
+    _ecrire_rapport_pdf({**paquet, "image_name": paquet.get("image_file") or paquet.get("case_id")}, nouveau_dossier, config)
 
     entries = list_saved_cases(config)
     for e in entries:
