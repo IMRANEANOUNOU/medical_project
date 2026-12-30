@@ -82,63 +82,66 @@ _COULEURS_STATUTS = {
 }
 
 
+_THEMES_UI = {
+    "Sombre": {
+        "bg": "#121417",
+        "sidebar": "#0d0f12",
+        "card": "#1b1f24",
+        "border": "#2d333b",
+        "text": "#e6edf3",
+        "muted": "#9aa4b2",
+        "accent": "#58a6ff",
+        "btn_primary": "#238636",
+        "btn_primary_hover": "#2ea043",
+        "btn_sec_bg": "#252a32",
+        "btn_sec_hover": "#313844",
+        "btn_sec_text": "#e6edf3",
+        "tab_active": "#f78166",
+        "input_bg": "#16191e",
+    },
+    "Clair": {
+        "bg": "#f6f8fa",
+        "sidebar": "#ffffff",
+        "card": "#ffffff",
+        "border": "#d0d7de",
+        "text": "#1f2328",
+        "muted": "#59636e",
+        "accent": "#0969da",
+        "btn_primary": "#1f883d",
+        "btn_primary_hover": "#1a7f37",
+        "btn_sec_bg": "#ffffff",
+        "btn_sec_hover": "#eaeef2",
+        "btn_sec_text": "#1f2328",
+        "tab_active": "#fd8c73",
+        "input_bg": "#ffffff",
+    },
+    "Bleu": {
+        "bg": "#0b1320",
+        "sidebar": "#070d17",
+        "card": "#121d2f",
+        "border": "#243652",
+        "text": "#e6edf3",
+        "muted": "#8da4c4",
+        "accent": "#58a6ff",
+        "btn_primary": "#1f6feb",
+        "btn_primary_hover": "#388bfd",
+        "btn_sec_bg": "#182740",
+        "btn_sec_hover": "#213557",
+        "btn_sec_text": "#dce8f8",
+        "tab_active": "#58a6ff",
+        "input_bg": "#0f1929",
+    },
+}
+
+
 # ---------------------------------------------------------------------------
-# CSS : masque Deploy + ⋮, applique Auto / Clair / Sombre et Wide mode
+# CSS : 3 thèmes homogènes (Sombre / Clair / Bleu), sidebar compacte, 0 ⋮/Deploy
 # ---------------------------------------------------------------------------
 
 
-def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
+def _injecter_css(mode_theme: str = "Bleu", wide_mode: bool = True) -> None:
     max_w = "100%" if wide_mode else "980px"
-
-    theme_css = ""
-    if mode_theme == "Sombre":
-        theme_css = """
-        .stApp, [data-testid="stAppViewContainer"] {
-            background-color: #0d1117 !important;
-            color: #e6edf3 !important;
-        }
-        [data-testid="stSidebar"] {
-            background-color: #010409 !important;
-            border-right: 1px solid #30363d !important;
-        }
-        [data-testid="stSidebar"] *, .stApp label, .stApp p, .stApp h1, .stApp h2, .stApp h3, .stApp h4 {
-            color: #e6edf3;
-        }
-        div[data-baseweb="select"] > div, div[data-baseweb="input"] > div, textarea {
-            background-color: #161b22 !important;
-            border-color: #30363d !important;
-            color: #e6edf3 !important;
-        }
-        .top-bar, .kpi-card, .scanner-box {
-            background-color: #161b22 !important;
-            border-color: #30363d !important;
-            color: #e6edf3 !important;
-        }
-        """
-    elif mode_theme == "Clair":
-        theme_css = """
-        .stApp, [data-testid="stAppViewContainer"] {
-            background-color: #f6f8fa !important;
-            color: #1f2328 !important;
-        }
-        [data-testid="stSidebar"] {
-            background-color: #ffffff !important;
-            border-right: 1px solid #d0d7de !important;
-        }
-        [data-testid="stSidebar"] *, .stApp label, .stApp p, .stApp h1, .stApp h2, .stApp h3, .stApp h4 {
-            color: #1f2328;
-        }
-        div[data-baseweb="select"] > div, div[data-baseweb="input"] > div, textarea {
-            background-color: #ffffff !important;
-            border-color: #d0d7de !important;
-            color: #1f2328 !important;
-        }
-        .top-bar, .kpi-card, .scanner-box {
-            background-color: #ffffff !important;
-            border-color: #d0d7de !important;
-            color: #1f2328 !important;
-        }
-        """
+    t = _THEMES_UI.get(mode_theme, _THEMES_UI["Bleu"])
 
     st.markdown(
         f"""
@@ -152,22 +155,121 @@ def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
         [data-testid="stHeader"] {{
             background: transparent !important;
             border-bottom: none !important;
-            height: 2.2rem !important;
+            height: 2.1rem !important;
+        }}
+        .stApp, [data-testid="stAppViewContainer"] {{
+            background-color: {t['bg']} !important;
+            color: {t['text']} !important;
         }}
         .block-container {{
-            padding-top: 1.1rem !important;
+            padding-top: 1.0rem !important;
             padding-bottom: 0.75rem !important;
             padding-left: clamp(0.75rem, 2vw, 1.5rem) !important;
             padding-right: clamp(0.75rem, 2vw, 1.5rem) !important;
             max-width: {max_w} !important;
         }}
-        {theme_css}
+
+        /* Sidebar compacte et homogène */
+        [data-testid="stSidebar"] {{
+            background-color: {t['sidebar']} !important;
+            border-right: 1px solid {t['border']} !important;
+        }}
+        [data-testid="stSidebar"] > div:first-child {{
+            padding-top: 0.6rem !important;
+        }}
+        [data-testid="stSidebar"] [data-testid="stVerticalBlock"] {{
+            gap: 0.28rem !important;
+        }}
+        [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {{
+            margin-bottom: 0.15rem !important;
+        }}
+        .sb-section {{
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: {t['muted']} !important;
+            border-top: 1px solid {t['border']};
+            padding-top: 0.45rem;
+            margin-top: 0.35rem;
+            margin-bottom: 0.1rem;
+        }}
+        .sb-section:first-child {{
+            border-top: none;
+            padding-top: 0;
+            margin-top: 0;
+        }}
+
+        /* Texte global cohérent */
+        .stApp p, .stApp label, .stApp h1, .stApp h2, .stApp h3, .stApp h4,
+        [data-testid="stSidebar"] p, [data-testid="stSidebar"] label, [data-testid="stSidebar"] span {{
+            color: {t['text']};
+        }}
+
+        /* Champs de saisie, selectbox, uploader, expander homogènes */
+        div[data-baseweb="select"] > div,
+        div[data-baseweb="input"] > div,
+        div[data-baseweb="base-input"],
+        textarea,
+        [data-testid="stFileUploaderDropzone"] {{
+            background-color: {t['input_bg']} !important;
+            border: 1px solid {t['border']} !important;
+            color: {t['text']} !important;
+            border-radius: 6px !important;
+        }}
+        div[data-baseweb="select"] span,
+        div[data-baseweb="input"] input,
+        textarea {{
+            color: {t['text']} !important;
+        }}
+        [data-testid="stExpander"] {{
+            background-color: {t['card']} !important;
+            border: 1px solid {t['border']} !important;
+            border-radius: 6px !important;
+        }}
+        [data-testid="stExpander"] summary, [data-testid="stExpander"] summary span {{
+            color: {t['text']} !important;
+        }}
+
+        /* Boutons homogènes en mode Clair, Sombre et Bleu */
+        .stButton > button[kind="primary"] {{
+            background-color: {t['btn_primary']} !important;
+            color: #ffffff !important;
+            border: 1px solid rgba(27, 31, 36, 0.15) !important;
+            border-radius: 6px !important;
+            font-weight: 600 !important;
+        }}
+        .stButton > button[kind="primary"] *,
+        .stButton > button[kind="primary"] p,
+        .stButton > button[kind="primary"] span {{
+            color: #ffffff !important;
+        }}
+        .stButton > button[kind="primary"]:hover {{
+            background-color: {t['btn_primary_hover']} !important;
+        }}
+        .stButton > button[kind="secondary"],
+        .stDownloadButton > button {{
+            background-color: {t['btn_sec_bg']} !important;
+            color: {t['btn_sec_text']} !important;
+            border: 1px solid {t['border']} !important;
+            border-radius: 6px !important;
+            font-weight: 500 !important;
+        }}
+        .stButton > button[kind="secondary"] *,
+        .stDownloadButton > button * {{
+            color: {t['btn_sec_text']} !important;
+        }}
+        .stButton > button[kind="secondary"]:hover,
+        .stDownloadButton > button:hover {{
+            background-color: {t['btn_sec_hover']} !important;
+        }}
+
         div[data-testid="stVerticalBlock"] > div {{
-            gap: 0.5rem !important;
+            gap: 0.45rem !important;
         }}
         .top-bar {{
-            background-color: var(--secondary-background-color);
-            border: 1px solid rgba(128, 128, 128, 0.25);
+            background-color: {t['card']};
+            border: 1px solid {t['border']};
             border-radius: 8px;
             padding: 0.45rem 0.95rem;
             display: flex;
@@ -180,6 +282,7 @@ def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
         .top-title {{
             font-size: clamp(0.92rem, 1.2vw, 1.05rem);
             font-weight: 700;
+            color: {t['text']};
         }}
         .top-disclaimer {{
             font-size: 0.76rem;
@@ -192,37 +295,27 @@ def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
         }}
         .stTabs [data-baseweb="tab-list"] {{
             gap: 6px;
-            border-bottom: 1px solid rgba(128, 128, 128, 0.25);
+            border-bottom: 1px solid {t['border']};
             margin-bottom: 0.4rem;
             flex-wrap: wrap;
         }}
         .stTabs [data-baseweb="tab"] {{
+            color: {t['muted']} !important;
             padding: 0.35rem 0.85rem !important;
             font-size: 0.87rem !important;
             font-weight: 600 !important;
         }}
-        .stButton > button[kind="primary"] {{
-            background-color: #238636 !important;
-            color: #ffffff !important;
-            border: 1px solid rgba(27, 31, 36, 0.15) !important;
-            border-radius: 6px !important;
-            font-weight: 600 !important;
-        }}
-        .stButton > button[kind="primary"] *,
-        .stButton > button[kind="primary"] p,
-        .stButton > button[kind="primary"] span {{
-            color: #ffffff !important;
-        }}
-        .stButton > button[kind="primary"]:hover {{
-            background-color: #2ea043 !important;
+        .stTabs [aria-selected="true"] {{
+            color: {t['text']} !important;
+            border-bottom: 2px solid {t['tab_active']} !important;
         }}
         .panel-head {{
             font-size: 0.76rem;
             font-weight: 700;
-            opacity: 0.72;
+            color: {t['muted']};
             text-transform: uppercase;
             letter-spacing: 0.05em;
-            border-bottom: 1px solid rgba(128, 128, 128, 0.22);
+            border-bottom: 1px solid {t['border']};
             padding-bottom: 0.22rem;
             margin-top: 0.15rem;
             margin-bottom: 0.35rem;
@@ -234,15 +327,15 @@ def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
             margin: 0.2rem 0 0.45rem 0;
         }}
         .kpi-card {{
-            background: var(--secondary-background-color);
-            border: 1px solid rgba(128, 128, 128, 0.25);
+            background: {t['card']};
+            border: 1px solid {t['border']};
             border-radius: 8px;
             padding: 0.6rem 0.75rem;
             text-align: center;
         }}
         .kpi-lbl {{
             font-size: 0.7rem;
-            opacity: 0.72;
+            color: {t['muted']};
             text-transform: uppercase;
             font-weight: 600;
             letter-spacing: 0.04em;
@@ -254,8 +347,8 @@ def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
         }}
         .scanner-box {{
             position: relative;
-            background-color: var(--secondary-background-color);
-            border: 1px solid rgba(128, 128, 128, 0.3);
+            background-color: {t['card']};
+            border: 1px solid {t['border']};
             border-radius: 8px;
             overflow: hidden;
             height: clamp(320px, 58vh, 620px);
@@ -271,15 +364,15 @@ def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
             border-radius: 4px;
         }}
         .scanner-box.scanning {{
-            border-color: #0969da;
-            box-shadow: 0 0 18px rgba(9, 105, 218, 0.28);
+            border-color: {t['accent']};
+            box-shadow: 0 0 18px rgba(88, 166, 255, 0.28);
         }}
         .scan-line {{
             position: absolute;
             left: 0;
             right: 0;
             height: 3px;
-            background: linear-gradient(90deg, transparent, #0969da, #58a6ff, #0969da, transparent);
+            background: linear-gradient(90deg, transparent, {t['accent']}, {t['accent']}, transparent);
             box-shadow: 0 0 14px 3px rgba(88, 166, 255, 0.75);
             animation: laserSweep 1.3s ease-in-out infinite alternate;
             z-index: 10;
@@ -296,9 +389,9 @@ def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
             bottom: 10px;
             left: 50%;
             transform: translateX(-50%);
-            background: var(--background-color);
-            border: 1px solid #0969da;
-            color: #0969da;
+            background: {t['bg']};
+            border: 1px solid {t['accent']};
+            color: {t['accent']};
             font-family: monospace;
             font-size: 0.78rem;
             font-weight: 700;
@@ -316,7 +409,7 @@ def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
             padding-right: 4px;
         }}
         .err-row {{
-            background: rgba(207, 34, 46, 0.1);
+            background: rgba(207, 34, 46, 0.12);
             border: 1px solid rgba(207, 34, 46, 0.35);
             border-left: 4px solid #cf222e;
             border-radius: 6px;
@@ -351,8 +444,8 @@ def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
             font-weight: 700;
         }}
         .zoom-frame {{
-            background-color: var(--secondary-background-color);
-            border: 1px solid rgba(128, 128, 128, 0.3);
+            background-color: {t['card']};
+            border: 1px solid {t['border']};
             border-radius: 8px;
             height: clamp(340px, 60vh, 650px);
             overflow: auto;
@@ -365,14 +458,14 @@ def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
             border-radius: 4px;
             padding: 0.2rem 0.55rem;
             margin-bottom: 0.2rem;
-            color: #cf222e;
+            color: #cf222e !important;
             font-size: 0.78rem;
             font-weight: 600;
         }}
         .field-ok-label {{
             font-size: 0.78rem;
             font-weight: 600;
-            opacity: 0.85;
+            color: {t['muted']};
             margin-bottom: 0.15rem;
         }}
         </style>
@@ -820,12 +913,39 @@ def _onglet_scanner(config: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _executer_data_test(config: dict) -> dict:
-    """Exécute le jeu de données de test existant (data/images/inbox) ou un lot intégré de secours."""
+def _peupler_sauvegardes_depuis_analysis(analysis: dict, config: dict, images_map: dict[str, str] | None = None) -> int:
+    """Remplit les sections ``verifies/`` et ``a_verifier/`` à partir d'un lot analysé (sans doublon)."""
+    deja_ids = {s.get("case_id") for s in storage.list_saved_cases(config)}
+    images_map = images_map or {}
+    ajoutes = 0
+    for res in analysis.get("results") or []:
+        cid = res.get("case_id") or ""
+        if not cid or cid in deja_ids:
+            continue
+        img_p = images_map.get(cid)
+        storage.save_complete_case(
+            res,
+            config=config,
+            image_path=img_p,
+            profile_id=_extraire_profil_resultat(res) if _extraire_profil_resultat(res) != "sans_profil" else "",
+        )
+        deja_ids.add(cid)
+        ajoutes += 1
+    return ajoutes
+
+
+def _executer_data_test(config: dict, peupler_archives: bool = True) -> dict:
+    """Exécute le scanner sur toutes les images de test et remplit Dashboard + Vérification + Vérifiés."""
     images_locales = _lister_images_locales(config)
     if images_locales:
         analysis = pipeline.analyze_images(images_locales, config)
         pipeline.save_results(analysis, config)
+        if peupler_archives:
+            img_map = {
+                os.path.splitext(os.path.basename(p))[0]: p
+                for p in images_locales
+            }
+            _peupler_sauvegardes_depuis_analysis(analysis, config, img_map)
         return analysis
 
     # Repli intégré (8 cas couvrant les 4 statuts) si data/images/inbox est vide
@@ -865,7 +985,6 @@ def _executer_data_test(config: dict) -> dict:
         )
         results.append(res)
 
-    # Ajouter un cas REJETE simulé
     results.append(
         {
             "case_id": "TEST_08_CORROMPU",
@@ -882,6 +1001,8 @@ def _executer_data_test(config: dict) -> dict:
 
     analysis = {"results": results, "summary": pipeline.build_summary(results)}
     pipeline.save_results(analysis, config)
+    if peupler_archives:
+        _peupler_sauvegardes_depuis_analysis(analysis, config)
     return analysis
 
 
@@ -1553,41 +1674,49 @@ def run_app() -> None:
     config = common.load_config(config_path) if os.path.isfile(config_path) else {}
 
     with st.sidebar:
-        st.markdown("#### Paramètres d'affichage")
+        st.markdown('<div class="sb-section">Apparence</div>', unsafe_allow_html=True)
         mode_theme = st.selectbox(
-            "Thème de l'application",
-            options=["Auto", "Clair", "Sombre"],
+            "Thème",
+            options=["Bleu", "Sombre", "Clair"],
             index=0,
-            help="Auto suit les préférences de votre navigateur / système.",
+            label_visibility="collapsed",
         )
-        wide_mode = st.toggle("Mode large (Wide mode)", value=True)
+        wide_mode = st.toggle("Mode large", value=True)
 
-        st.markdown("---")
-        st.markdown("#### Configuration active")
+        st.markdown('<div class="sb-section">Données & Tests</div>', unsafe_allow_html=True)
+        if st.button(
+            "Data Test (remplir tout)",
+            icon=":material/science:",
+            type="primary",
+            width="stretch",
+            help="Scanne les fichiers de test et remplit automatiquement Dashboard, Vérification (À vérifier) et Vérifiés.",
+            key="sb_data_test",
+        ):
+            with st.spinner("Exécution de Data Test sur tous les fichiers..."):
+                st.session_state["pipeline_output"] = _executer_data_test(config, peupler_archives=True)
+            st.rerun()
+
+        st.markdown('<div class="sb-section">Configuration</div>', unsafe_allow_html=True)
         st.caption(
-            f"`config.json` — Champs : **{len(config.get('fields') or [])}** • "
+            f"Champs : **{len(config.get('fields') or [])}** • "
             f"Unités : **{len(config.get('units') or [])}** • "
             f"Profils : **{len(config.get('profiles') or [])}** • "
             f"Règles : **{len(validation.load_rules(config))}**"
         )
 
-        st.markdown("---")
-        st.markdown("#### Actions")
-        if st.button("Réexécuter (Rerun)", icon=":material/refresh:", width="stretch"):
+        st.markdown('<div class="sb-section">Actions</div>', unsafe_allow_html=True)
+        if st.button("Réexécuter", icon=":material/refresh:", width="stretch"):
             st.rerun()
-        if st.button("Vider le cache (Clear cache)", icon=":material/delete_sweep:", width="stretch"):
+        if st.button("Vider le cache", icon=":material/delete_sweep:", width="stretch"):
             st.cache_data.clear()
             st.cache_resource.clear()
             for cle in ("pipeline_output", "last_scan_result", "last_scan_saved", "email_html_content"):
                 st.session_state.pop(cle, None)
             st.rerun()
 
-        st.markdown("---")
-        with st.expander("À propos (About)", expanded=False):
-            st.markdown(
-                "**Projet n° 9 — ENSET Mohammedia**\n\n"
-                "Outil pédagogique de vérification de dossiers fictifs (OCR, normalisation, règles, PDF LaTeX).\n\n"
-                f"Mention obligatoire : *{DISCLAIMER}*"
+        with st.expander("À propos", expanded=False):
+            st.caption(
+                f"**Projet n° 9 — ENSET Mohammedia**\n\n{DISCLAIMER}"
             )
 
     _injecter_css(mode_theme=mode_theme, wide_mode=wide_mode)
