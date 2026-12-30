@@ -820,20 +820,95 @@ def _onglet_scanner(config: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _executer_data_test(config: dict) -> dict:
+    """Exécute le jeu de données de test existant (data/images/inbox) ou un lot intégré de secours."""
+    images_locales = _lister_images_locales(config)
+    if images_locales:
+        analysis = pipeline.analyze_images(images_locales, config)
+        pipeline.save_results(analysis, config)
+        return analysis
+
+    # Repli intégré (8 cas couvrant les 4 statuts) si data/images/inbox est vide
+    cas_secours = [
+        ("TEST_01_OK", "bilan_general", "Profil : bilan_general\nTempérature : 98.6 F\nPoids : 72000 g\nTaille : 1.76 m\nFréquence cardiaque : 74 bpm\n"),
+        ("TEST_02_OK", "bilan_sanguin", "Profil : bilan_sanguin\nGlycémie : 105 mg/dL\nHémoglobine : 14.2 g/dL\nCholestérol : 185 mg/dL\nÀ jeun : Oui\n"),
+        ("TEST_03_MANQUANT", "bilan_general", "Profil : bilan_general\nTempérature : 37.2 C\nTaille : 170 cm\nFréquence cardiaque : 76 bpm\n"),
+        ("TEST_04_UNITE", "bilan_sanguin", "Profil : bilan_sanguin\nGlycémie : 1.15 xyz\nHémoglobine : 14.0 g/dL\nCholestérol : 1.80 g/L\n"),
+        ("TEST_05_CONTRA", "bilan_general", "Profil : bilan_general\nTempérature : 37.0 C\nTempérature : 39.8 C\nPoids : 70 kg\nTaille : 175 cm\nFréquence cardiaque : 78 bpm\n"),
+        ("TEST_06_IMPOSSIBLE", "bilan_cardio", "Profil : bilan_cardio\nPression systolique : 120 mmHg\nPression diastolique : 78 mmHg\nFréquence cardiaque : 72 bpm\nSpO2 : 145 %\n"),
+        ("TEST_07_VIDE", "", ""),
+    ]
+    catalogue = normalization.load_field_catalog(config)
+    label_index = normalization.build_label_index(catalogue)
+    units = config.get("units") or []
+    conversions = config.get("conversions") or []
+    rules = validation.load_rules(config)
+
+    results = []
+    for cid, prof, texte in cas_secours:
+        tr = {"text": texte, "success": bool(texte.strip()), "source": "data_test", "warnings": [], "errors": []}
+        extraits = extraction.match_fields(extraction.parse_text(texte), label_index) if texte.strip() else []
+        normalises = normalization.normalize_fields(extraits, units, conversions)
+        res = validation.validate_case(
+            {
+                "case_id": cid,
+                "profile_id": prof,
+                "text_result": tr,
+                "extracted_fields": extraits,
+                "normalized_fields": normalises,
+                "issues": [],
+                "rule_traces": [],
+                "status": "",
+                "warnings": [],
+            },
+            rules,
+        )
+        results.append(res)
+
+    # Ajouter un cas REJETE simulé
+    results.append(
+        {
+            "case_id": "TEST_08_CORROMPU",
+            "profile_id": "fiche_traumatisme",
+            "text_result": {"text": "", "success": False, "source": "data_test", "warnings": [], "errors": ["Image corrompue ou illisible"]},
+            "extracted_fields": [],
+            "normalized_fields": [],
+            "issues": [],
+            "rule_traces": [],
+            "status": REJETE,
+            "warnings": ["Image corrompue ou illisible"],
+        }
+    )
+
+    analysis = {"results": results, "summary": pipeline.build_summary(results)}
+    pipeline.save_results(analysis, config)
+    return analysis
+
+
 def _onglet_lot(config: dict) -> None:
     outputs_dir = common.resolve_path(config, "outputs_dir") if config else os.path.join(PROJECT_DIR, "outputs")
     images_locales = _lister_images_locales(config)
 
-    b1, b2, b3, b4 = st.columns([1.4, 0.9, 0.9, 0.9])
-    lancer = b1.button(
-        f"Traiter le lot ({len(images_locales)} images)",
-        icon=":material/play_arrow:",
+    b0, b1, b2, b3, b4 = st.columns([1.15, 1.25, 0.85, 0.85, 0.95])
+    lancer_test = b0.button(
+        "Data Test",
+        icon=":material/science:",
         type="primary",
+        width="stretch",
+        help="Lance le test sur les données existantes et extrait toutes les métriques du tableau de bord.",
+    )
+    lancer_lot = b1.button(
+        f"Lot local ({len(images_locales)})",
+        icon=":material/play_arrow:",
         width="stretch",
         disabled=not images_locales,
     )
 
-    if lancer and images_locales:
+    if lancer_test:
+        with st.spinner("Exécution de Data Test et extraction du tableau de bord..."):
+            st.session_state["pipeline_output"] = _executer_data_test(config)
+            st.toast("Data Test terminé — tableau de bord mis à jour !", icon=":material/check_circle:")
+    elif lancer_lot and images_locales:
         with st.spinner("Analyse complète du lot en cours..."):
             analysis = pipeline.analyze_images(images_locales, config)
             pipeline.save_results(analysis, config)
