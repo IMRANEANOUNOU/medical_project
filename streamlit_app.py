@@ -169,35 +169,33 @@ def _injecter_css(mode_theme: str = "Bleu", wide_mode: bool = True) -> None:
             max-width: {max_w} !important;
         }}
 
-        /* Sidebar compacte et homogène */
+        /* Sidebar compacte et sans aucun chevauchement */
         [data-testid="stSidebar"] {{
             background-color: {t['sidebar']} !important;
             border-right: 1px solid {t['border']} !important;
         }}
         [data-testid="stSidebar"] > div:first-child {{
-            padding-top: 0.6rem !important;
+            padding-top: 0.75rem !important;
         }}
         [data-testid="stSidebar"] [data-testid="stVerticalBlock"] {{
-            gap: 0.28rem !important;
+            gap: 0.65rem !important;
         }}
-        [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {{
-            margin-bottom: 0.15rem !important;
+        [data-testid="stSidebar"] [data-testid="stMarkdownContainer"],
+        [data-testid="stSidebar"] [data-testid="stElementContainer"] {{
+            margin-bottom: 0 !important;
+            padding-bottom: 0 !important;
         }}
         .sb-section {{
+            display: block;
             font-size: 0.72rem;
             font-weight: 700;
             text-transform: uppercase;
             letter-spacing: 0.05em;
             color: {t['muted']} !important;
             border-top: 1px solid {t['border']};
-            padding-top: 0.45rem;
-            margin-top: 0.35rem;
-            margin-bottom: 0.1rem;
-        }}
-        .sb-section:first-child {{
-            border-top: none;
-            padding-top: 0;
-            margin-top: 0;
+            padding: 0.55rem 0 0.25rem 0;
+            margin: 0.15rem 0 0.25rem 0;
+            line-height: 1.4;
         }}
 
         /* Texte global cohérent */
@@ -206,32 +204,62 @@ def _injecter_css(mode_theme: str = "Bleu", wide_mode: bool = True) -> None:
             color: {t['text']};
         }}
 
-        /* Champs de saisie, selectbox, uploader, expander homogènes */
-        div[data-baseweb="select"] > div,
-        div[data-baseweb="input"] > div,
-        div[data-baseweb="base-input"],
+        /* Selectbox, popovers, inputs, uploader, expander 100% homogènes en Streamlit 1.69 */
+        [data-testid="stSelectbox"] [data-baseweb="select"] > div,
+        .stSelectbox [data-baseweb="select"] > div,
+        [data-baseweb="popover"] > div,
+        [role="listbox"],
+        [role="option"],
+        [data-baseweb="input"] > div,
+        [data-baseweb="base-input"],
         textarea,
         [data-testid="stFileUploaderDropzone"] {{
             background-color: {t['input_bg']} !important;
-            border: 1px solid {t['border']} !important;
+            background: {t['input_bg']} !important;
             color: {t['text']} !important;
+            border-color: {t['border']} !important;
+        }}
+        [data-testid="stSelectbox"] [data-baseweb="select"] > div > div {{
+            background-color: transparent !important;
+            background: transparent !important;
+        }}
+        [data-testid="stSelectbox"] [data-baseweb="select"] > div,
+        [data-baseweb="input"] > div,
+        textarea,
+        [data-testid="stFileUploaderDropzone"] {{
+            border: 1px solid {t['border']} !important;
             border-radius: 6px !important;
         }}
-        div[data-baseweb="select"] span,
-        div[data-baseweb="input"] input,
-        textarea {{
+        [data-baseweb="select"] *,
+        [role="option"] *,
+        [data-baseweb="input"] input,
+        textarea,
+        [data-testid="stFileUploaderDropzone"] small,
+        [data-testid="stFileUploaderDropzone"] span {{
             color: {t['text']} !important;
         }}
-        [data-testid="stExpander"] {{
-            background-color: {t['card']} !important;
-            border: 1px solid {t['border']} !important;
-            border-radius: 6px !important;
-        }}
-        [data-testid="stExpander"] summary, [data-testid="stExpander"] summary span {{
+        [data-baseweb="select"] svg {{
+            fill: {t['text']} !important;
             color: {t['text']} !important;
         }}
 
-        /* Boutons homogènes en mode Clair, Sombre et Bleu */
+        /* Expander (À propos, etc.) */
+        [data-testid="stExpander"],
+        [data-testid="stExpander"] details,
+        [data-testid="stExpander"] summary {{
+            background-color: {t['card']} !important;
+            color: {t['text']} !important;
+            border-color: {t['border']} !important;
+            border-radius: 6px !important;
+        }}
+        [data-testid="stExpander"] summary *,
+        [data-testid="stExpander"] summary svg {{
+            color: {t['text']} !important;
+            fill: {t['text']} !important;
+        }}
+
+        /* Boutons (Streamlit 1.69 : stBaseButton-primary / secondary + Upload) */
+        button[data-testid="stBaseButton-primary"],
         .stButton > button[kind="primary"] {{
             background-color: {t['btn_primary']} !important;
             color: #ffffff !important;
@@ -239,28 +267,37 @@ def _injecter_css(mode_theme: str = "Bleu", wide_mode: bool = True) -> None:
             border-radius: 6px !important;
             font-weight: 600 !important;
         }}
-        .stButton > button[kind="primary"] *,
-        .stButton > button[kind="primary"] p,
-        .stButton > button[kind="primary"] span {{
+        button[data-testid="stBaseButton-primary"] *,
+        .stButton > button[kind="primary"] * {{
             color: #ffffff !important;
+            fill: #ffffff !important;
         }}
+        button[data-testid="stBaseButton-primary"]:hover,
         .stButton > button[kind="primary"]:hover {{
             background-color: {t['btn_primary_hover']} !important;
         }}
+
+        button[data-testid="stBaseButton-secondary"],
         .stButton > button[kind="secondary"],
-        .stDownloadButton > button {{
+        .stDownloadButton > button,
+        [data-testid="stFileUploaderDropzone"] button {{
             background-color: {t['btn_sec_bg']} !important;
             color: {t['btn_sec_text']} !important;
             border: 1px solid {t['border']} !important;
             border-radius: 6px !important;
             font-weight: 500 !important;
         }}
+        button[data-testid="stBaseButton-secondary"] *,
         .stButton > button[kind="secondary"] *,
-        .stDownloadButton > button * {{
+        .stDownloadButton > button *,
+        [data-testid="stFileUploaderDropzone"] button * {{
             color: {t['btn_sec_text']} !important;
+            fill: {t['btn_sec_text']} !important;
         }}
+        button[data-testid="stBaseButton-secondary"]:hover,
         .stButton > button[kind="secondary"]:hover,
-        .stDownloadButton > button:hover {{
+        .stDownloadButton > button:hover,
+        [data-testid="stFileUploaderDropzone"] button:hover {{
             background-color: {t['btn_sec_hover']} !important;
         }}
 
@@ -1600,7 +1637,7 @@ def _onglet_verifies(config: dict) -> None:
         height=200,
         key="table_verifies",
     )
-    rows_sel = sel.selection.rows if sel and sel.selection else [0]
+    rows_sel = sel.selection.rows if (sel and sel.selection and sel.selection.rows) else [0]
     save_id = verifies[rows_sel[0]]["save_id"]
     paquet = storage.load_saved_case(save_id, config)
     if not paquet:
