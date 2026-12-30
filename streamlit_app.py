@@ -28,7 +28,6 @@ import extraction
 import normalization
 import pdf_report
 import pipeline
-import reporting
 import storage
 import validation
 from common import (
@@ -779,7 +778,7 @@ def _onglet_scanner(config: dict) -> None:
             else:
                 st.caption("**Auto-détection** (ou aucun champ obligatoire si le document n'indique pas de profil).")
 
-        providers = ["tesseract", "ocr_space", "gemini", "mistral", "openai"]
+        providers = list(documents.OCR_PROVIDERS)
         default_prov = (config.get("ocr") or {}).get("provider", "tesseract")
         idx_prov = providers.index(default_prov) if default_prov in providers else 0
 
@@ -1008,128 +1007,28 @@ def _onglet_scanner(config: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Onglet 2 : Lot complet (Images locales dans data/images/inbox/)
+# Onglet 4 : Lot complet (images déposées dans data/images/inbox/)
 # ---------------------------------------------------------------------------
-
-
-def _peupler_sauvegardes_depuis_analysis(analysis: dict, config: dict, images_map: dict[str, str] | None = None) -> int:
-    """Remplit les sections ``verifies/`` et ``a_verifier/`` à partir d'un lot analysé (sans doublon)."""
-    deja_ids = {s.get("case_id") for s in storage.list_saved_cases(config)}
-    images_map = images_map or {}
-    ajoutes = 0
-    for res in analysis.get("results") or []:
-        cid = res.get("case_id") or ""
-        if not cid or cid in deja_ids:
-            continue
-        img_p = images_map.get(cid)
-        storage.save_complete_case(
-            res,
-            config=config,
-            image_path=img_p,
-            profile_id=_extraire_profil_resultat(res) if _extraire_profil_resultat(res) != "sans_profil" else "",
-        )
-        deja_ids.add(cid)
-        ajoutes += 1
-    return ajoutes
-
-
-def _executer_data_test(config: dict, peupler_archives: bool = True) -> dict:
-    """Exécute le scanner sur toutes les images de test et remplit Dashboard + Vérification + Vérifiés."""
-    images_locales = _lister_images_locales(config)
-    if images_locales:
-        analysis = pipeline.analyze_images(images_locales, config)
-        pipeline.save_results(analysis, config)
-        if peupler_archives:
-            img_map = {
-                os.path.splitext(os.path.basename(p))[0]: p
-                for p in images_locales
-            }
-            _peupler_sauvegardes_depuis_analysis(analysis, config, img_map)
-        return analysis
-
-    # Repli intégré (8 cas couvrant les 4 statuts) si data/images/inbox est vide
-    cas_secours = [
-        ("TEST_01_OK", "bilan_general", "Profil : bilan_general\nTempérature : 98.6 F\nPoids : 72000 g\nTaille : 1.76 m\nFréquence cardiaque : 74 bpm\n"),
-        ("TEST_02_OK", "bilan_sanguin", "Profil : bilan_sanguin\nGlycémie : 105 mg/dL\nHémoglobine : 14.2 g/dL\nCholestérol : 185 mg/dL\nÀ jeun : Oui\n"),
-        ("TEST_03_MANQUANT", "bilan_general", "Profil : bilan_general\nTempérature : 37.2 C\nTaille : 170 cm\nFréquence cardiaque : 76 bpm\n"),
-        ("TEST_04_UNITE", "bilan_sanguin", "Profil : bilan_sanguin\nGlycémie : 1.15 xyz\nHémoglobine : 14.0 g/dL\nCholestérol : 1.80 g/L\n"),
-        ("TEST_05_CONTRA", "bilan_general", "Profil : bilan_general\nTempérature : 37.0 C\nTempérature : 39.8 C\nPoids : 70 kg\nTaille : 175 cm\nFréquence cardiaque : 78 bpm\n"),
-        ("TEST_06_IMPOSSIBLE", "bilan_cardio", "Profil : bilan_cardio\nPression systolique : 120 mmHg\nPression diastolique : 78 mmHg\nFréquence cardiaque : 72 bpm\nSpO2 : 145 %\n"),
-        ("TEST_07_VIDE", "", ""),
-    ]
-    catalogue = normalization.load_field_catalog(config)
-    label_index = normalization.build_label_index(catalogue)
-    units = config.get("units") or []
-    conversions = config.get("conversions") or []
-    rules = validation.load_rules(config)
-
-    results = []
-    for cid, prof, texte in cas_secours:
-        tr = {"text": texte, "success": bool(texte.strip()), "source": "data_test", "warnings": [], "errors": []}
-        extraits = extraction.match_fields(extraction.parse_text(texte), label_index) if texte.strip() else []
-        normalises = normalization.normalize_fields(extraits, units, conversions)
-        res = validation.validate_case(
-            {
-                "case_id": cid,
-                "profile_id": prof,
-                "text_result": tr,
-                "extracted_fields": extraits,
-                "normalized_fields": normalises,
-                "issues": [],
-                "rule_traces": [],
-                "status": "",
-                "warnings": [],
-            },
-            rules,
-        )
-        results.append(res)
-
-    results.append(
-        {
-            "case_id": "TEST_08_CORROMPU",
-            "profile_id": "fiche_traumatisme",
-            "text_result": {"text": "", "success": False, "source": "data_test", "warnings": [], "errors": ["Image corrompue ou illisible"]},
-            "extracted_fields": [],
-            "normalized_fields": [],
-            "issues": [],
-            "rule_traces": [],
-            "status": REJETE,
-            "warnings": ["Image corrompue ou illisible"],
-        }
-    )
-
-    analysis = {"results": results, "summary": pipeline.build_summary(results)}
-    pipeline.save_results(analysis, config)
-    if peupler_archives:
-        _peupler_sauvegardes_depuis_analysis(analysis, config)
-    return analysis
 
 
 def _onglet_lot(config: dict) -> None:
     outputs_dir = common.resolve_path(config, "outputs_dir") if config else os.path.join(PROJECT_DIR, "outputs")
     images_locales = _lister_images_locales(config)
 
-    b0, b1, b2, b3, b4 = st.columns([1.15, 1.25, 0.85, 0.85, 0.95])
-    lancer_test = b0.button(
-        "Data Test",
-        icon=":material/science:",
-        type="primary",
-        width="stretch",
-        help="Lance le test sur les données existantes et extrait toutes les métriques du tableau de bord.",
-    )
-    lancer_lot = b1.button(
-        f"Lot local ({len(images_locales)})",
+    b0, b1, b2, b3 = st.columns([1.35, 1.0, 1.0, 1.15])
+    lancer_lot = b0.button(
+        f"Analyser le lot local ({len(images_locales)})",
         icon=":material/play_arrow:",
+        type="primary",
         width="stretch",
         disabled=not images_locales,
     )
+    st.caption(
+        "Déposez vos images dans `data/images/inbox/` puis cliquez sur **Analyser le lot local** "
+        "(moteur OCR configuré dans `config.json`). Pour uploader une image à la volée, utilisez l'onglet **Scanner**."
+    )
 
-    if lancer_test:
-        with st.spinner("Exécution de Data Test et extraction du tableau de bord..."):
-            st.session_state["pipeline_output"] = _executer_data_test(config)
-            st.toast("Data Test terminé — tableau de bord mis à jour !", icon=":material/check_circle:")
-        st.session_state.pop("lot_pdf_cache", None)
-    elif lancer_lot and images_locales:
+    if lancer_lot and images_locales:
         with st.spinner("Analyse complète du lot en cours..."):
             analysis = pipeline.analyze_images(images_locales, config)
             pipeline.save_results(analysis, config)
@@ -1138,9 +1037,9 @@ def _onglet_lot(config: dict) -> None:
 
     sortie = st.session_state.get("pipeline_output") or _charger_resultats_existants(outputs_dir)
     for col, nom, mime in [
-        (b2, "resultats.csv", "text/csv"),
-        (b3, "resultats.json", "application/json"),
-        (b4, "rapport_global.txt", "text/plain"),
+        (b1, "resultats.csv", "text/csv"),
+        (b2, "resultats.json", "application/json"),
+        (b3, "rapport_global.txt", "text/plain"),
     ]:
         p = os.path.join(outputs_dir, nom)
         if os.path.isfile(p):
@@ -1168,7 +1067,11 @@ def _onglet_lot(config: dict) -> None:
             )
 
     if not sortie:
-        st.caption("Cliquez sur **Traiter le lot** pour analyser les images locales et générer la synthèse.")
+        st.info(
+            "Aucun lot analysé pour le moment. Déposez des images dans `data/images/inbox/` puis lancez le lot, "
+            "ou analysez un document directement dans l'onglet **Scanner**.",
+            icon=":material/info:",
+        )
         return
 
     summary = sortie.get("summary") or {}
@@ -1252,7 +1155,7 @@ def _onglet_lot(config: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Onglet 3 : E-mail HTML & Automatisation planifiée
+# Onglet 5 : E-mail HTML & Automatisation planifiée
 # ---------------------------------------------------------------------------
 
 
@@ -1350,7 +1253,7 @@ def _onglet_email_html(config: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Onglet 4 : Configuration (Catalogue, Unités, Règles)
+# Onglet 6 : Configuration (Catalogue, Unités, Règles)
 # ---------------------------------------------------------------------------
 
 
@@ -1823,19 +1726,6 @@ def run_app() -> None:
         )
         wide_mode = st.toggle("Mode large", value=True)
 
-        st.markdown('<div class="sb-section">Données & Tests</div>', unsafe_allow_html=True)
-        if st.button(
-            "Data Test (remplir tout)",
-            icon=":material/science:",
-            type="primary",
-            width="stretch",
-            help="Scanne les fichiers de test et remplit automatiquement Dashboard, Vérification (À vérifier) et Vérifiés.",
-            key="sb_data_test",
-        ):
-            with st.spinner("Exécution de Data Test sur tous les fichiers..."):
-                st.session_state["pipeline_output"] = _executer_data_test(config, peupler_archives=True)
-            st.rerun()
-
         st.markdown('<div class="sb-section">Configuration</div>', unsafe_allow_html=True)
         st.caption(
             f"Champs : **{len(config.get('fields') or [])}** • "
@@ -1850,7 +1740,15 @@ def run_app() -> None:
         if st.button("Vider le cache", icon=":material/delete_sweep:", width="stretch"):
             st.cache_data.clear()
             st.cache_resource.clear()
-            for cle in ("pipeline_output", "last_scan_result", "last_scan_saved", "email_html_content"):
+            for cle in (
+                "pipeline_output",
+                "last_scan_result",
+                "last_scan_meta",
+                "last_scan_saved",
+                "last_scan_pdf",
+                "lot_pdf_cache",
+                "email_html_content",
+            ):
                 st.session_state.pop(cle, None)
             st.rerun()
 

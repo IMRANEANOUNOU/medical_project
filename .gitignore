@@ -1,23 +1,33 @@
-# Fichiers Python
+# Fichiers Python et caches
 __pycache__/
 *.py[cod]
+.pytest_cache/
+.ruff_cache/
 
 # Environnement virtuel
 .venv/
 venv/
 
-# Outils installés localement (ex. Tesseract sans sudo)
+# Outils installés localement sans sudo (Tesseract, Tectonic)
 .local/
 
-# Secrets et clés API locales
+# Dossiers d'outils / agent
+.agents/
+
+# Secrets et clés API locales (seul .env.example est versionné)
 .env
 .env.*
 !.env.example
+.streamlit/secrets.toml
 
 # Fichiers temporaires d'upload
 uploads/
 tmp/
 
-# Sorties générées
+# Images déposées localement pour le traitement par lot (non versionnées)
+data/images/inbox/*
+!data/images/inbox/.gitkeep
+
+# Sorties générées (rapports, exports, sauvegardes locales)
 outputs/*
 !outputs/.gitkeep

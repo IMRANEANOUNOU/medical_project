@@ -63,7 +63,9 @@ Ouvrez ensuite **http://localhost:8501** :
 
 - **Scanner** : importez une image (JPG, PNG, WEBP), choisissez le moteur OCR puis cliquez sur **Scanner**. Le **rapport PDF LaTeX** (`doc.tex`, une page A4) est compilé automatiquement à partir des résultats OCR et le bouton **« Rapport PDF (LaTeX) »** permet de le télécharger immédiatement (aucun fichier temporaire conservé sur le disque).
 - **Sauvegarder** : chaque dossier sauvegardé dans `outputs/sauvegardes/verifies/` ou `a_verifier/` contient aussi `rapport.pdf`, automatiquement inclus dans l'**Archive .zip** (et mis à jour après vérification/correction). Un bouton de téléchargement direct du PDF est aussi présent dans l'onglet **Vérifiés**.
-- **Lot complet** : après un traitement de lot, le bouton **« Télécharger rapport.pdf (LaTeX, 1 page) »** récupère `outputs/rapport.pdf`.
+- **Lot complet** : déposez des images dans `data/images/inbox/`, puis cliquez sur **« Analyser le lot local »**. Les exports `resultats.csv`, `resultats.json`, `rapport_global.txt` et **« rapport.pdf (LaTeX, 1 page) »** sont téléchargeables directement.
+
+L'interface Streamlit travaille **uniquement sur de vraies images via OCR** : il n'y a ni générateur de cas fictifs, ni transcription `.txt` de secours.
 
 Si LaTeX n'est pas installé, les résultats OCR s'affichent normalement et un message indique comment l'installer (`bash scripts/install_latex_local.sh` pour Tectonic sans sudo, ou TeX Live).
 
@@ -267,7 +269,7 @@ Autres API cloud OCR connues (non intégrées ici) :
 
 1. **`documents.py`** : vérifie d'abord que le fichier est une image valide (ouverture et décodage Pillow ; si corrompu/vide → `rejected=True`), puis appelle le moteur OCR choisi (`run_ocr` / `extract_text_from_image`). Aucune transcription `.txt` n'est lue. Les erreurs réseau, clés absentes ou pannes OCR sont capturées dans `errors` sans interrompre le lot.
 2. **`extraction.py`** : parse le texte OCR (lignes `Libellé : valeur unité`, tableaux Markdown `| ... |`, colonnes séparées par tabulations ou espaces multiples, lignes sans deux-points). Les intervalles de référence après l'unité (`0,95 g/L (0,70 - 1,10)`) sont écartés de `unit` tout en gardant la ligne source complète. Les libellés, valeurs et unités d'origine sont toujours conservés.
-3. **`normalization.py`** : apparie les libellés au catalogue de 27 champs (`config.json`), convertit les unités autorisées (ex. `g/dL` → `g/L`, `°F` → `°C`) et **bloque toute unité inconnue** sans la supprimer.
+3. **`normalization.py`** : apparie les libellés au catalogue de 42 champs (`config.json`), convertit les unités autorisées (ex. `g/dL` → `g/L`, `°F` → `°C`) et **bloque toute unité inconnue** sans la supprimer.
 4. **`validation.py`** : applique les 4 règles de `config.json` (champs obligatoires selon le profil, unités inconnues/incompatibles, valeurs contradictoires, valeurs physiquement impossibles) et produit le statut technique :
    - `COHERENT_SELON_REGLES` : aucune règle déclenchée et au moins une mesure lue ;
    - `A_VERIFIER` : au moins un problème de règle détecté (ex. OCR a mal lu `bpm` en `udq` ou lu une unité non listée comme `mmol/L`) ;
@@ -374,21 +376,40 @@ Le script télécharge le binaire statique officiel de **Tectonic** dans `.local
 
 ## 6. Structure des fichiers du projet
 
+Le code est **100 % procédural** (fonctions et dictionnaires, **aucune classe**) et fonctionne **uniquement sur de vraies images via OCR** (aucun test fictif, aucune transcription `.txt` de secours, aucun script `pytest`). Les modules Python restent à la racine pour que `python main.py` et `python -m streamlit run streamlit_app.py` fonctionnent directement sans manipulation de `PYTHONPATH`.
+
 ```text
-app.py               # Serveur FastAPI : page HTML d'upload + POST /api/analyze (PDF auto) + GET /api/providers (sans classe)
-main.py              # CLI : lance le serveur par défaut, ou analyse --image / --dir (option --no-pdf)
+# Points d'entrée (interfaces et CLI)
+main.py              # Lanceur principal : serveur web FastAPI par défaut, ou CLI --image / --dir (--no-pdf, --no-save)
+app.py               # Interface web FastAPI + API REST : POST /api/analyze (PDF auto en base64), GET /api/providers
+streamlit_app.py     # Interface Streamlit alternative : Scanner, Vérification, Vérifiés, Lot complet, E-mail HTML, Config
+
+# Chaîne d'analyse OCR (pipeline unifié partagé par les deux interfaces et la CLI)
 documents.py         # 5 moteurs OCR : tesseract, rapidocr, ocr_space, mistral, google_vision (sans fallback .txt)
 extraction.py        # Parsing du texte OCR (lignes, tableaux, unités) et appariement au catalogue
 normalization.py     # Catalogue de champs, vérification et conversion des unités
-validation.py        # Règles de cohérence techniques et calcul du statut (sans comparaison à des tests fictifs)
-pdf_report.py        # Génération du rapport PDF LaTeX (remplissage doc.tex, compilation, 1 page garantie)
-doc.tex              # Gabarit LaTeX une page A4 (design du rapport) avec jetons {{...}}
-reporting.py         # Rapports TXT, CSV, JSON, graphiques PNG, brouillon d'e-mail (DISCLAIMER systématique)
+validation.py        # 4 règles techniques configurées et calcul du statut technique
 pipeline.py          # Orchestration image par image (erreurs isolées) + sauvegarde des sorties (dont rapport.pdf)
+
+# Restitution et sauvegarde
+pdf_report.py        # Génération du rapport PDF LaTeX (remplissage doc.tex, compilation, 1 page garantie)
+doc.tex              # Gabarit LaTeX une page A4 (mise en page du rapport) avec jetons {{...}}
+reporting.py         # Rapports TXT, CSV, JSON, graphiques PNG, brouillon d'e-mail (DISCLAIMER systématique)
+storage.py           # Archives locales classees verifies/ et a_verifier/ (ZIP, champs, rapport.pdf, historique JSON/CSV)
+
+# Configuration, dépendances et documentation
 common.py            # Constantes (dont DISCLAIMER), chargement config.json et .env, chemins
-config.json          # Profils, 27 champs, unités, conversions, règles, réglages OCR et bloc "pdf"
-requirements.txt     # Dépendances Python
+config.json          # Profils, 42 champs, 59 unités, conversions, règles, réglages OCR et bloc "pdf"
+requirements.txt     # Dépendances Python (FastAPI/uvicorn, Streamlit/pandas/altair, OCR, Pillow, matplotlib)
+.env.example         # Modèle du fichier .env (clés API OCR cloud ; le vrai .env n'est jamais commité)
+.gitignore           # Exclusions git (.venv, .local, .env, outputs générés, images de lot, caches)
+README.md            # Documentation complète (installation, lancement, OCR, LaTeX, architecture)
+
+# Outils et données locales
 scripts/install_tesseract_local.sh  # Installateur Tesseract + fra sans sudo dans .local/tesseract/
 scripts/install_latex_local.sh      # Installateur Tectonic (LaTeX) sans sudo dans .local/tectonic/
-outputs/             # Dossier des rapports générés en CLI (dont rapport.pdf)
+data/images/inbox/   # Dossier où déposer des images pour le traitement par lot (contenu ignoré par git)
+outputs/             # Sorties générées (CLI / lot) : rapport.pdf, TXT, CSV, JSON, PNG et sauvegardes/ (ignoré par git sauf .gitkeep)
 ```
+
+> Les dossiers `.venv/` (environnement Python), `.local/` (binaires Tesseract et Tectonic) et le fichier `.env` (votre clé API) sont **locaux à votre machine** : ils ne sont pas versionnés mais sont **indispensables au fonctionnement** — ne les supprimez pas.
