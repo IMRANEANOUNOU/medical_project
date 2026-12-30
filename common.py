@@ -1,18 +1,17 @@
 """Fonctions et constantes partagées par tout le projet.
 
-Projet : « Outil pédagogique de vérification et d'analyse des données extraites
-de documents médicaux fictifs ».
+Projet : « Outil pédagogique d'analyse OCR et de vérification des données
+extraites d'images de documents uploadés ».
 
 ATTENTION : « simulation pédagogique, sans usage diagnostique ».
 Ce programme ne produit AUCUN diagnostic médical : il vérifie seulement la
-cohérence de données fictives selon des règles configurées.
+cohérence technique des données extraites par OCR selon des règles configurées.
 
 Aucune classe n'est utilisée : uniquement des fonctions et des dictionnaires.
 """
 
 from __future__ import annotations
 
-import csv
 import json
 import os
 
@@ -30,6 +29,33 @@ REJETE = "REJETE"                                # dossier inutilisable
 
 # Liste de tous les statuts autorisés.
 ALL_STATUSES = [COHERENT_SELON_REGLES, A_VERIFIER, NON_EVALUABLE, REJETE]
+
+
+def load_dotenv_if_present(path: str | None = None) -> None:
+    """Charge un fichier ``.env`` local sans écraser les variables d'environnement.
+
+    Pratique pour stocker ``OCRSPACE_API_KEY``, ``MISTRAL_API_KEY`` ou
+    ``GOOGLE_VISION_API_KEY`` en local : le fichier ``.env`` est ignoré par git.
+    Aucune erreur n'est levée si le fichier est absent.
+    """
+    chemin = path or os.path.join(PROJECT_DIR, ".env")
+    if not os.path.isfile(chemin):
+        return
+    try:
+        with open(chemin, "r", encoding="utf-8") as f:
+            for ligne in f:
+                s = ligne.strip()
+                if not s or s.startswith("#") or "=" not in s:
+                    continue
+                if s.startswith("export "):
+                    s = s[len("export "):].strip()
+                cle, valeur = s.split("=", 1)
+                cle = cle.strip()
+                valeur = valeur.strip().strip('"').strip("'")
+                if cle and cle not in os.environ:
+                    os.environ[cle] = valeur
+    except OSError:
+        pass
 
 
 def load_config(path: str = "config.json") -> dict:
@@ -71,27 +97,6 @@ def load_config(path: str = "config.json") -> dict:
         raise ValueError(f"Le fichier {resolved} doit contenir un objet JSON (dictionnaire).")
 
     return config
-
-
-def load_csv_rows(path: str) -> list[dict[str, str]]:
-    """Lit un fichier CSV et le renvoie sous forme de liste de dictionnaires.
-
-    Args:
-        path: Chemin du fichier CSV (la première ligne est l'en-tête).
-
-    Returns:
-        Une liste de dictionnaires ``nom_colonne -> valeur``.
-        La liste est vide si le fichier ne contient que l'en-tête.
-
-    Raises:
-        FileNotFoundError: Si le fichier n'existe pas.
-
-    Edge cases:
-        Un fichier vide (sans en-tête) renvoie une liste vide.
-    """
-    with open(path, "r", encoding="utf-8-sig", newline="") as fichier:
-        lecteur = csv.DictReader(fichier)
-        return [dict(ligne) for ligne in lecteur]
 
 
 def resolve_path(config: dict, key: str) -> str:

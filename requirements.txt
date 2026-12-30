@@ -1,7 +1,24 @@
-# Dépendances Python du projet (squelette).
-# Tesseract est un logiciel externe : voir la section « OCR » du README.md.
+# Dépendances Python du projet (analyse OCR d'images uploadées).
+# Tesseract est un logiciel externe : voir la section « Quel OCR télécharger ? » du README.md
+# (ou exécuter : bash scripts/install_tesseract_local.sh).
 
+# Interface web d'upload et API HTTP
+fastapi>=0.115
+uvicorn>=0.30
+python-multipart>=0.0.9
+
+# Appel des API OCR cloud (OCR.Space, Mistral OCR, Google Cloud Vision)
+requests>=2.31
+
+# OCR local et lecture des images
 Pillow>=10.0
 pytesseract>=0.3.10
+
+# OCR neuronal local hors ligne (RapidOCR + ONNX Runtime ; installe aussi opencv-python-headless).
+# Optionnel si vous utilisez uniquement Tesseract ou des API cloud :
+# vous pouvez commenter ces deux lignes pour une installation plus légère.
+rapidocr>=3.0
+onnxruntime>=1.17
+
+# Graphiques de synthèse (statuts.png, problemes.png)
 matplotlib>=3.7
-pytest>=7.4

@@ -1,4 +1,4 @@
-"""Validation des données, moteur de règles et comparaison des statuts.
+"""Validation des données et moteur de règles sur les champs extraits par OCR.
 
 Responsable : Développeur B (validation des données et règles).
 
@@ -11,7 +11,8 @@ Trois familles de règles explicites sont supportées (voir ``config.json``) :
 3. valeurs contradictoires     -> les valeurs sont conservées, dossier ``A_VERIFIER``.
 
 Le moteur ne produit JAMAIS de conclusion médicale. Il ne fait que vérifier la
-cohérence de données fictives selon des règles configurées.
+cohérence technique des données extraites par OCR selon des règles configurées.
+« simulation pédagogique, sans usage diagnostique ».
 
 Contrat du dictionnaire « problème » (issue) ::
 
@@ -36,7 +37,6 @@ Contrat du dictionnaire « trace de règle » ::
 
 from __future__ import annotations
 
-import os
 import re
 
 from common import (
@@ -44,10 +44,30 @@ from common import (
     COHERENT_SELON_REGLES,
     NON_EVALUABLE,
     REJETE,
-    load_csv_rows,
 )
 
-_PROFIL_RE = re.compile(r"profil\s*:\s*([A-Za-z0-9_-]+)", re.IGNORECASE)
+# Tolère les espaces insérés par l'OCR autour de « _ » ou « - » (ex. bilan _ sanguin).
+_PROFIL_RE = re.compile(
+    r"profil\s*[:=]\s*([A-Za-z0-9]+(?:\s*[_-]\s*[A-Za-z0-9]+)*)",
+    re.IGNORECASE,
+)
+
+
+def extraire_profil_du_texte(texte: str) -> str | None:
+    """Repère une ligne « Profil : xxx » dans le texte OCR brut.
+
+    Renvoie l'identifiant en minuscules (espaces autour de ``_``/``-`` retirés),
+    ou ``None`` si aucun profil n'est mentionné.
+    """
+    if not texte:
+        return None
+    m = _PROFIL_RE.search(texte)
+    if not m:
+        return None
+    brut = re.sub(r"\s*([_-])\s*", r"\1", m.group(1).strip().lower())
+    if not brut or brut == "aucun":
+        return None
+    return brut
 
 
 def _normaliser_valeur_comparaison(champ: dict) -> tuple[str, str]:
@@ -128,41 +148,16 @@ def load_rules(config: dict) -> list[dict]:
     return actives
 
 
-def load_expected_statuses(path: str) -> dict:
-    """Charge les statuts attendus depuis un fichier CSV.
-
-    Args:
-        path: Chemin de ``expected_status.csv``.
-
-    Returns:
-        Un dictionnaire ``case_id -> expected_status``.
-
-    Raises:
-        FileNotFoundError: Si le fichier n'existe pas.
-
-    Edge cases:
-        Un statut attendu vide est conservé tel quel : il ne bloque pas le
-        chargement des autres lignes.
-    """
-    if not path or not os.path.isfile(path):
-        raise FileNotFoundError(f"Fichier des statuts attendus introuvable : {path}")
-
-    lignes = load_csv_rows(path)
-    statuts: dict[str, str] = {}
-    for ligne in lignes:
-        cid = (ligne.get("case_id") or "").strip()
-        if not cid:
-            continue
-        statuts[cid] = (ligne.get("expected_status") or "").strip()
-    return statuts
-
-
-def find_missing_required_fields(fields: list[dict], rules: list[dict]) -> list[dict]:
+def find_missing_required_fields(
+    fields: list[dict], rules: list[dict], profile_id: str | None = None
+) -> list[dict]:
     """Détecte les champs obligatoires absents.
 
     Args:
         fields: Liste de champs extraits (voir ``extraction.py``).
         rules: Règles activées (catégorie ``missing_field``).
+        profile_id: Profil explicite choisi à l'upload. Si absent ou vide, le
+            profil est cherché dans le texte des champs (ligne « Profil : ... »).
 
     Returns:
         La liste des problèmes correspondants (voir module).
@@ -179,7 +174,9 @@ def find_missing_required_fields(fields: list[dict], rules: list[dict]) -> list[
         return []
 
     presents: set[str] = set()
-    profil_detecte = ""
+    profil_detecte = (profile_id or "").strip().lower()
+    if profil_detecte == "aucun":
+        profil_detecte = ""
     for champ in fields or []:
         if not isinstance(champ, dict):
             continue
@@ -189,12 +186,10 @@ def find_missing_required_fields(fields: list[dict], rules: list[dict]) -> list[
             presents.add(fid)
         if not profil_detecte:
             for texte_cand in (champ.get("source") or "", str(valeur or "")):
-                m = _PROFIL_RE.search(texte_cand)
-                if m:
-                    cand = m.group(1).strip().lower()
-                    if cand and cand != "aucun":
-                        profil_detecte = cand
-                        break
+                cand = extraire_profil_du_texte(texte_cand)
+                if cand:
+                    profil_detecte = cand
+                    break
 
     problemes: list[dict] = []
     deja_signales: set[str] = set()
@@ -424,13 +419,19 @@ def _find_impossible_values(
     return problemes
 
 
-def build_issues(fields: list[dict], normalized_fields: list[dict], rules: list[dict]) -> list[dict]:
+def build_issues(
+    fields: list[dict],
+    normalized_fields: list[dict],
+    rules: list[dict],
+    profile_id: str | None = None,
+) -> list[dict]:
     """Construit la liste complète des problèmes d'un dossier.
 
     Args:
         fields: Liste de champs extraits.
         normalized_fields: Liste de champs normalisés.
         rules: Règles activées.
+        profile_id: Profil explicite du dossier (facultatif).
 
     Returns:
         La liste des problèmes, toutes catégories confondues.
@@ -439,7 +440,7 @@ def build_issues(fields: list[dict], normalized_fields: list[dict], rules: list[
         Un dossier sans problème renvoie une liste vide.
     """
     problemes: list[dict] = []
-    problemes.extend(find_missing_required_fields(fields, rules))
+    problemes.extend(find_missing_required_fields(fields, rules, profile_id))
     problemes.extend(find_unknown_units(normalized_fields, rules))
     problemes.extend(find_contradictory_values(fields, rules))
     problemes.extend(_find_impossible_values(fields, normalized_fields, rules))
@@ -467,7 +468,7 @@ def evaluate_rule(rule: dict, data: dict) -> dict:
     normalized_fields = data.get("normalized_fields") or []
 
     if categorie == "missing_field":
-        problemes = find_missing_required_fields(fields, [rule])
+        problemes = find_missing_required_fields(fields, [rule], data.get("profile_id"))
     elif categorie == "unknown_unit":
         problemes = find_unknown_units(normalized_fields, [rule])
     elif categorie == "contradictory_values":
@@ -575,15 +576,16 @@ def validate_case(case_result: dict, rules: list[dict]) -> dict:
     normalized_fields = resultat.get("normalized_fields") or []
     text_result = resultat.get("text_result") or {}
 
-    issues = build_issues(fields, normalized_fields, rules or [])
+    profile_id = resultat.get("profile_id")
+    issues = build_issues(fields, normalized_fields, rules or [], profile_id=profile_id)
     traces = evaluate_rules(
         rules or [],
-        {"fields": fields, "normalized_fields": normalized_fields},
+        {"fields": fields, "normalized_fields": normalized_fields, "profile_id": profile_id},
     )
     statut = compute_status(issues, text_result, rules or [])
 
     # Si du texte a été lu mais qu'aucun champ n'est reconnu ni numérique (ex. note administrative pure)
-    if statut == COHERENT_SELON_REGLES and fields:
+    if statut == COHERENT_SELON_REGLES:
         a_mesure = any(
             (isinstance(f, dict) and (f.get("field_id") or f.get("number") is not None))
             for f in fields
@@ -595,49 +597,3 @@ def validate_case(case_result: dict, rules: list[dict]) -> dict:
     resultat["rule_traces"] = traces
     resultat["status"] = statut
     return resultat
-
-
-def compare_expected_status(case_id: str, actual_status: str, expected_statuses: dict) -> dict:
-    """Compare le statut obtenu avec le statut attendu d'un dossier.
-
-    Args:
-        case_id: Identifiant du dossier.
-        actual_status: Statut calculé par l'application.
-        expected_statuses: Dictionnaire ``case_id -> expected_status``.
-
-    Returns:
-        Un dictionnaire ``{"case_id", "expected", "actual", "match",
-        "explanation"}``.
-
-    Edge cases:
-        Un dossier sans statut attendu renvoie ``match = False`` avec une
-        explication indiquant l'absence de référence.
-    """
-    attendu = ""
-    if isinstance(expected_statuses, dict):
-        attendu = str(expected_statuses.get(case_id) or "").strip()
-
-    obtenu = str(actual_status or "").strip()
-
-    if not attendu:
-        return {
-            "case_id": case_id,
-            "expected": "",
-            "actual": obtenu,
-            "match": False,
-            "explanation": f"Aucun statut attendu de référence pour le dossier '{case_id}'.",
-        }
-
-    est_egal = attendu == obtenu
-    if est_egal:
-        explication = f"Statut conforme à la référence ({obtenu})."
-    else:
-        explication = f"Écart détecté : attendu '{attendu}', obtenu '{obtenu}'."
-
-    return {
-        "case_id": case_id,
-        "expected": attendu,
-        "actual": obtenu,
-        "match": est_egal,
-        "explanation": explication,
-    }

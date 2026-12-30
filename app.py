@@ -1,11 +1,24 @@
-"""Interface web Streamlit — Thème natif Light/Dark sans doublon, barre haute
-épurée, graphiques sans rognage, scanner animé et e-mail HTML automatisé.
+"""Serveur web d'upload et d'analyse OCR d'images (FastAPI, sans classe définie).
 
-Ne modifie aucun module métier du projet (common, documents, extraction,
-normalization, validation, reporting, pipeline, main).
+Lancement :
+    .venv/bin/python -m uvicorn app:app --host 127.0.0.1 --port 8000
+    (ou simplement : .venv/bin/python main.py)
 
-ATTENTION : « simulation pédagogique, sans usage diagnostique ».
-Ce programme ne produit aucun diagnostic médical.
+Endpoints principaux :
+    GET  /              -> interface web d'upload d'images (HTML) ;
+    GET  /providers     -> état et description des moteurs OCR disponibles ;
+    POST /api/analyze   -> analyse multipart d'images (champ ``files``) ;
+    GET  /api/health    -> test de disponibilité du serveur.
+
+Un rapport PDF LaTeX (une page, gabarit ``doc.tex``) est généré automatiquement à
+partir des résultats OCR et renvoyé dans la réponse (``pdf_base64``) avec un bouton
+de téléchargement dédié dans l'interface.
+
+Les images uploadées et les fichiers temporaires LaTeX sont écrits dans des dossiers
+temporaires supprimés à la fin de chaque requête : ils ne sont pas conservés sur le
+serveur.
+
+« simulation pédagogique, sans usage diagnostique ».
 """
 
 from __future__ import annotations
@@ -14,1204 +27,747 @@ import base64
 import datetime
 import json
 import os
-import re
-import subprocess
-import sys
 import tempfile
-import time
+from typing import Any
 
-import altair as alt
-import pandas as pd
-import streamlit as st
+from fastapi import FastAPI, File, Form, UploadFile
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse, JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-import common
-import normalization
+import documents
+import pdf_report
 import pipeline
 import reporting
-import validation
-from common import (
-    A_VERIFIER,
-    COHERENT_SELON_REGLES,
-    DISCLAIMER,
-    NON_EVALUABLE,
-    PROJECT_DIR,
-    REJETE,
+from common import DISCLAIMER, PROJECT_DIR, load_config, load_dotenv_if_present
+
+CONFIG_PATH = os.path.join(PROJECT_DIR, "config.json")
+MAX_FILES_PAR_LOT = 50
+MAX_TAILLE_FICHIER_OCTETS = 25 * 1024 * 1024  # 25 Mo par image uploadée
+
+load_dotenv_if_present()
+
+app = FastAPI(
+    title="Analyse OCR d'images — vérification pédagogique",
+    description=f"{DISCLAIMER} — Analyse d'images uploadées par OCR (local ou API cloud). Aucun diagnostic médical.",
+    version="2.0.0",
 )
 
-# ---------------------------------------------------------------------------
-# Configuration de la page
-# ---------------------------------------------------------------------------
 
-st.set_page_config(
-    page_title="Medical Demo — Scanner & Vérificateur",
-    page_icon=":material/document_scanner:",
-    layout="wide",
-    initial_sidebar_state="collapsed",
-)
-
-_PROFIL_RE = re.compile(r"profil\s*:\s*([A-Za-z0-9_-]+)", re.IGNORECASE)
-
-# Ligne tabulaire de laboratoire : "Libellé   [▲] 159   130 - 170   g/L"
-_LIGNE_TABLEAU_RE = re.compile(
-    r"^([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s\(\)/-]{1,48}?)\s+"
-    r"(?:[▲▼A]\s+)?"
-    r"([+-]?(?:\d+(?:[.,]\d+)?|\.\d+))\s+"
-    r"(?:\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?)\s+"
-    r"(\S+)\s*$"
-)
-
-_FREQUENCES_CRON = {
-    "Chaque jour (08:00)": "0 8 * * *",
-    "Chaque semaine (Lundi 08:00)": "0 8 * * 1",
-    "Chaque mois (1er du mois à 08:00)": "0 8 1 * *",
-}
-
-_LABELS_PROBLEMES = {
-    "UNKNOWN_UNIT": "Unité inconnue",
-    "CONTRADICTORY_VALUES": "Contradictions",
-    "MISSING_REQUIRED_FIELD": "Champs manquants",
-    "IMPOSSIBLE_VALUE": "Valeurs impossibles",
-}
-
-_COULEURS_STATUTS = {
-    COHERENT_SELON_REGLES: "#2da44e",
-    A_VERIFIER: "#bf8700",
-    NON_EVALUABLE: "#6e7781",
-    REJETE: "#cf222e",
-}
+def _charger_config() -> dict:
+    """Recharge la configuration depuis ``config.json`` à chaque requête."""
+    load_dotenv_if_present()
+    return load_config(CONFIG_PATH)
 
 
-# ---------------------------------------------------------------------------
-# CSS adaptatif utilisant les variables natives Streamlit (Light & Dark auto)
-# ---------------------------------------------------------------------------
+@app.exception_handler(StarletteHTTPException)
+async def _gestion_http_exception(request: Any, exc: StarletteHTTPException) -> JSONResponse:
+    """Ajoute l'avertissement pédagogique obligatoire aux erreurs HTTP JSON."""
+    contenu = {"detail": exc.detail, "disclaimer": DISCLAIMER}
+    return JSONResponse(status_code=exc.status_code, content=contenu, headers=getattr(exc, "headers", None))
 
 
-def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
-    """Injecte le CSS : masque les trois points/Deploy, applique Auto/Clair/Sombre et Wide mode."""
-    max_w = "100%" if wide_mode else "980px"
-
-    theme_css = ""
-    if mode_theme == "Sombre":
-        theme_css = """
-        .stApp, [data-testid="stAppViewContainer"] {
-            background-color: #0d1117 !important;
-            color: #e6edf3 !important;
-        }
-        [data-testid="stSidebar"] {
-            background-color: #010409 !important;
-            border-right: 1px solid #30363d !important;
-        }
-        [data-testid="stSidebar"] *, .stApp label, .stApp p, .stApp h1, .stApp h2, .stApp h3, .stApp h4 {
-            color: #e6edf3;
-        }
-        div[data-baseweb="select"] > div, div[data-baseweb="input"] > div, textarea {
-            background-color: #161b22 !important;
-            border-color: #30363d !important;
-            color: #e6edf3 !important;
-        }
-        .top-bar, .kpi-card, .scanner-box {
-            background-color: #161b22 !important;
-            border-color: #30363d !important;
-            color: #e6edf3 !important;
-        }
-        """
-    elif mode_theme == "Clair":
-        theme_css = """
-        .stApp, [data-testid="stAppViewContainer"] {
-            background-color: #f6f8fa !important;
-            color: #1f2328 !important;
-        }
-        [data-testid="stSidebar"] {
-            background-color: #ffffff !important;
-            border-right: 1px solid #d0d7de !important;
-        }
-        [data-testid="stSidebar"] *, .stApp label, .stApp p, .stApp h1, .stApp h2, .stApp h3, .stApp h4 {
-            color: #1f2328;
-        }
-        div[data-baseweb="select"] > div, div[data-baseweb="input"] > div, textarea {
-            background-color: #ffffff !important;
-            border-color: #d0d7de !important;
-            color: #1f2328 !important;
-        }
-        .top-bar, .kpi-card, .scanner-box {
-            background-color: #ffffff !important;
-            border-color: #d0d7de !important;
-            color: #1f2328 !important;
-        }
-        """
-
-    st.markdown(
-        f"""
-        <style>
-        /* Masquer Deploy ET le menu trois points (⋮) en haut à droite */
-        [data-testid="stAppDeployButton"],
-        .stDeployButton,
-        [data-testid="stMainMenu"],
-        #MainMenu {{
-            display: none !important;
-        }}
-        [data-testid="stHeader"] {{
-            background: transparent !important;
-            border-bottom: none !important;
-            height: 2.2rem !important;
-        }}
-        .block-container {{
-            padding-top: 1.1rem !important;
-            padding-bottom: 0.75rem !important;
-            padding-left: clamp(0.75rem, 2vw, 1.5rem) !important;
-            padding-right: clamp(0.75rem, 2vw, 1.5rem) !important;
-            max-width: {max_w} !important;
-        }}
-        {theme_css}
-        div[data-testid="stVerticalBlock"] > div {{
-            gap: 0.5rem !important;
-        }}
-
-        /* En-tête compact adaptatif */
-        .top-bar {{
-            background-color: var(--secondary-background-color);
-            border: 1px solid rgba(128, 128, 128, 0.25);
-            border-radius: 8px;
-            padding: 0.45rem 0.95rem;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-            margin-bottom: 0.25rem;
-        }}
-        .top-title {{
-            font-size: clamp(0.92rem, 1.2vw, 1.05rem);
-            font-weight: 700;
-        }}
-        .top-disclaimer {{
-            font-size: 0.76rem;
-            font-weight: 600;
-            color: #9a6700 !important;
-            background: rgba(212, 167, 44, 0.16);
-            border: 1px solid rgba(212, 167, 44, 0.45);
-            border-radius: 999px;
-            padding: 0.15rem 0.65rem;
-        }}
-
-        /* Onglets */
-        .stTabs [data-baseweb="tab-list"] {{
-            gap: 6px;
-            border-bottom: 1px solid rgba(128, 128, 128, 0.25);
-            margin-bottom: 0.4rem;
-            flex-wrap: wrap;
-        }}
-        .stTabs [data-baseweb="tab"] {{
-            padding: 0.35rem 0.85rem !important;
-            font-size: 0.87rem !important;
-            font-weight: 600 !important;
-        }}
-
-        /* Bouton principal toujours bien contrasté (texte blanc) */
-        .stButton > button[kind="primary"] {{
-            background-color: #238636 !important;
-            color: #ffffff !important;
-            border: 1px solid rgba(27, 31, 36, 0.15) !important;
-            border-radius: 6px !important;
-            font-weight: 600 !important;
-        }}
-        .stButton > button[kind="primary"] *,
-        .stButton > button[kind="primary"] p,
-        .stButton > button[kind="primary"] span {{
-            color: #ffffff !important;
-        }}
-        .stButton > button[kind="primary"]:hover {{
-            background-color: #2ea043 !important;
-        }}
-
-        /* Titres de panneaux */
-        .panel-head {{
-            font-size: 0.76rem;
-            font-weight: 700;
-            opacity: 0.72;
-            text-transform: uppercase;
-            letter-spacing: 0.05em;
-            border-bottom: 1px solid rgba(128, 128, 128, 0.22);
-            padding-bottom: 0.22rem;
-            margin-top: 0.15rem;
-            margin-bottom: 0.35rem;
-        }}
-
-        /* Grille KPI fluide */
-        .kpi-grid {{
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-            gap: 0.6rem;
-            margin: 0.2rem 0 0.45rem 0;
-        }}
-        .kpi-card {{
-            background: var(--secondary-background-color);
-            border: 1px solid rgba(128, 128, 128, 0.25);
-            border-radius: 8px;
-            padding: 0.6rem 0.75rem;
-            text-align: center;
-        }}
-        .kpi-lbl {{
-            font-size: 0.7rem;
-            opacity: 0.72;
-            text-transform: uppercase;
-            font-weight: 600;
-            letter-spacing: 0.04em;
-        }}
-        .kpi-val {{
-            font-size: clamp(1.15rem, 1.7vw, 1.5rem);
-            font-weight: 700;
-            margin-top: 0.12rem;
-        }}
-
-        /* Cadre scanner responsive */
-        .scanner-box {{
-            position: relative;
-            background-color: var(--secondary-background-color);
-            border: 1px solid rgba(128, 128, 128, 0.3);
-            border-radius: 8px;
-            overflow: hidden;
-            height: clamp(320px, 58vh, 620px);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 10px;
-        }}
-        .scanner-box img {{
-            max-height: 100%;
-            max-width: 100%;
-            object-fit: contain;
-            border-radius: 4px;
-        }}
-        .scanner-box.scanning {{
-            border-color: #0969da;
-            box-shadow: 0 0 18px rgba(9, 105, 218, 0.28);
-        }}
-        .scan-line {{
-            position: absolute;
-            left: 0;
-            right: 0;
-            height: 3px;
-            background: linear-gradient(90deg, transparent, #0969da, #58a6ff, #0969da, transparent);
-            box-shadow: 0 0 14px 3px rgba(88, 166, 255, 0.75);
-            animation: laserSweep 1.3s ease-in-out infinite alternate;
-            z-index: 10;
-        }}
-        .scan-tint {{
-            position: absolute;
-            inset: 0;
-            background: rgba(9, 105, 218, 0.06);
-            pointer-events: none;
-            z-index: 5;
-        }}
-        .scan-tag {{
-            position: absolute;
-            bottom: 10px;
-            left: 50%;
-            transform: translateX(-50%);
-            background: var(--background-color);
-            border: 1px solid #0969da;
-            color: #0969da;
-            font-family: monospace;
-            font-size: 0.78rem;
-            font-weight: 700;
-            padding: 0.2rem 0.75rem;
-            border-radius: 999px;
-            z-index: 15;
-        }}
-        @keyframes laserSweep {{
-            0%   {{ top: 4%; }}
-            100% {{ top: 94%; }}
-        }}
-
-        /* Boîtes d'erreurs & statut adaptatives */
-        .err-scroll {{
-            max-height: clamp(90px, 16vh, 180px);
-            overflow-y: auto;
-            padding-right: 4px;
-        }}
-        .err-row {{
-            background: rgba(207, 34, 46, 0.1);
-            border: 1px solid rgba(207, 34, 46, 0.35);
-            border-left: 4px solid #cf222e;
-            border-radius: 6px;
-            padding: 0.4rem 0.75rem;
-            margin-bottom: 0.35rem;
-            font-size: 0.84rem;
-        }}
-        .ok-row {{
-            background: rgba(45, 164, 78, 0.12);
-            border: 1px solid rgba(45, 164, 78, 0.38);
-            border-left: 4px solid #2da44e;
-            border-radius: 6px;
-            padding: 0.45rem 0.75rem;
-            font-size: 0.84rem;
-            font-weight: 600;
-        }}
-        .conv-inline {{
-            display: inline-block;
-            background: rgba(9, 105, 218, 0.12);
-            border: 1px solid rgba(9, 105, 218, 0.35);
-            border-radius: 5px;
-            padding: 0.18rem 0.55rem;
-            margin: 0.15rem 0.35rem 0.25rem 0;
-            font-family: monospace;
-            font-size: 0.8rem;
-        }}
-        .status-tag {{
-            display: inline-block;
-            padding: 0.18rem 0.65rem;
-            border-radius: 999px;
-            font-size: 0.8rem;
-            font-weight: 700;
-        }}
-        </style>
-        """,
-        unsafe_allow_html=True,
+@app.exception_handler(RequestValidationError)
+async def _gestion_erreur_validation(request: Any, exc: RequestValidationError) -> JSONResponse:
+    """Réponse 422 lisible en français avec l'avertissement obligatoire."""
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": "Requête invalide : vérifiez les images (champ multipart 'files') et les paramètres.",
+            "erreurs": exc.errors(),
+            "disclaimer": DISCLAIMER,
+        },
     )
 
 
-# ---------------------------------------------------------------------------
-# Utilitaires
-# ---------------------------------------------------------------------------
+def _liste_profils(config: dict) -> list[str]:
+    """Extrait les identifiants de profils configurés dans ``config.json``."""
+    profils = []
+    for p in config.get("profiles") or []:
+        if isinstance(p, dict) and p.get("profile_id"):
+            profils.append(str(p["profile_id"]))
+    return profils
 
 
-def _html_statut(statut: str) -> str:
-    c = _COULEURS_STATUTS.get(statut, "#6e7781")
-    return f'<span class="status-tag" style="color:{c}; border:1px solid {c};">{statut}</span>'
+@app.get("/api/health")
+def health() -> dict:
+    """Indique que le serveur est opérationnel."""
+    return {"status": "ok", "disclaimer": DISCLAIMER}
 
 
-def _configs_disponibles() -> list[str]:
-    candidats = ["config_proposed.json", "config.json"]
-    trouves = [c for c in candidats if os.path.isfile(os.path.join(PROJECT_DIR, c))]
-    return trouves or ["config.json"]
+@app.get("/api/providers")
+def api_providers() -> dict:
+    """Liste les moteurs OCR (local/cloud), leur disponibilité et la config des clés.
+
+    Ne renvoie JAMAIS la valeur des clés API, uniquement des booléens indiquant
+    si une variable d'environnement est déjà renseignée sur le serveur.
+    """
+    config = _charger_config()
+    return {
+        "default_provider": (config.get("ocr") or {}).get("provider", "tesseract"),
+        "profiles": _liste_profils(config),
+        "extensions": documents.get_supported_extensions(config),
+        "providers": documents.get_providers_status(config),
+        "disclaimer": DISCLAIMER,
+    }
 
 
-def _extraire_profil_resultat(case_result: dict) -> str:
-    texte = (case_result.get("text_result") or {}).get("text") or ""
-    m = _PROFIL_RE.search(texte)
-    if m:
-        val = m.group(1).strip().lower()
-        if val and val != "aucun":
-            return val
-    return "sans_profil"
+@app.post("/api/analyze")
+async def api_analyze(
+    files: list[UploadFile] | None = File(None),
+    images: list[UploadFile] | None = File(None),
+    ocr_provider: str | None = Form(None),
+    profile_id: str | None = Form(None),
+    api_key: str | None = Form(None),
+    include_pdf: bool = Form(True),
+) -> JSONResponse:
+    """Analyse les images uploadées (multipart) avec le moteur OCR choisi.
 
+    Args:
+        files: Fichiers image envoyés dans le champ ``files`` (``images`` accepté
+            comme alias). Plusieurs images peuvent être envoyées d'un coup.
+        ocr_provider: Moteur OCR (``tesseract``, ``rapidocr``, ``ocr_space``,
+            ``mistral``, ``google_vision``). Sinon celui de ``config.json``.
+        profile_id: Profil optionnel (``bilan_general``, ``bilan_sanguin``,
+            ``bilan_cardio``, ``fiche_traumatisme``) ou vide pour auto-détection.
+        api_key: Clé API facultative pour cet appel uniquement (sinon variable
+            d'environnement correspondante). Jamais enregistrée sur disque.
+        include_pdf: Génère automatiquement le rapport PDF LaTeX à partir de
+            ``doc.tex`` (``True`` par défaut, ou selon ``pdf.enabled``).
 
-def _image_vers_base64(chemin_image: str) -> str | None:
-    if not chemin_image or not os.path.isfile(chemin_image):
-        return None
-    try:
-        from PIL import Image
+    Returns:
+        JSON contenant ``results`` (avec ``report_text`` par image), ``summary``,
+        ``summary_report``, ``csv_text``, ``pdf_base64`` (PDF encodé en base64 ou
+        ``None``), ``pdf_info`` (métadonnées/avertissements du PDF) et ``disclaimer``.
+        Le PDF est compilé dans un dossier temporaire supprimé aussitôt après
+        lecture : aucun fichier PDF ni image uploadée n'est conservé sur disque.
+    """
+    config = _charger_config()
+    uploads = [u for u in (list(files or []) + list(images or [])) if u is not None]
 
-        with Image.open(chemin_image) as im:
-            im.verify()
-        with open(chemin_image, "rb") as f:
-            b64 = base64.b64encode(f.read()).decode("ascii")
-        ext = os.path.splitext(chemin_image)[1].lower().lstrip(".")
-        mime = "jpeg" if ext in ("jpg", "jpeg") else (ext or "png")
-        return f"data:image/{mime};base64,{b64}"
-    except Exception:
-        return None
+    if not uploads:
+        raise StarletteHTTPException(
+            status_code=400,
+            detail="Aucune image reçue. Envoyez au moins une image dans le champ multipart 'files'.",
+        )
+    if len(uploads) > MAX_FILES_PAR_LOT:
+        raise StarletteHTTPException(
+            status_code=400,
+            detail=f"Trop d'images d'un coup ({len(uploads)}). Maximum autorisé : {MAX_FILES_PAR_LOT} par lot.",
+        )
 
-
-def _rendre_cadre_scanner(img_data_uri: str | None, scanning: bool, legende: str) -> str:
-    classe = "scanner-box scanning" if scanning else "scanner-box"
-    effet = (
-        '<div class="scan-tint"></div>'
-        '<div class="scan-line"></div>'
-        '<div class="scan-tag">SCAN EN COURS...</div>'
-        if scanning
-        else ""
-    )
-    if img_data_uri:
-        contenu = f'<img src="{img_data_uri}" alt="{legende}" />'
+    profils_valides = _liste_profils(config)
+    pid = (profile_id or "").strip()
+    if pid.lower() in ("", "auto", "aucun", "none"):
+        pid_effectif = None
+    elif pid not in profils_valides:
+        raise StarletteHTTPException(
+            status_code=400,
+            detail=f"Profil inconnu : '{pid}'. Profils disponibles : {', '.join(profils_valides)} (ou vide).",
+        )
     else:
-        contenu = (
-            '<div style="opacity:0.7; text-align:center; font-family:monospace; font-size:0.85rem;">'
-            f"Aperçu image indisponible ({legende})<br/>"
-            "<span style='font-size:0.76rem;'>Utilisation de la transcription .txt si disponible.</span>"
-            "</div>"
+        pid_effectif = pid
+
+    prov = (ocr_provider or "").strip().lower() or None
+    if prov and prov not in documents.OCR_PROVIDERS:
+        raise StarletteHTTPException(
+            status_code=400,
+            detail=f"Moteur OCR inconnu : '{prov}'. Choisissez parmi : {', '.join(documents.OCR_PROVIDERS)}.",
         )
-    return f'<div class="{classe}">{effet}{contenu}</div>'
 
+    cle = (api_key or "").strip() or None
 
-def _ocr_tableau_ameliore(chemin_image: str) -> str:
-    """Exécute un OCR agrandi (2x niveaux de gris, --psm 6) utile pour les bilans en tableau."""
-    if not chemin_image or not os.path.isfile(chemin_image):
-        return ""
-    try:
-        import pytesseract
-        from PIL import Image, ImageOps
+    # Vérification de taille en mémoire avant traitement.
+    contenus: list[tuple[str, bytes]] = []
+    for upload in uploads:
+        nom_brut = upload.filename or "image"
+        nom_propre = os.path.basename(nom_brut.replace("\\", "/")) or "image"
+        brut = await upload.read()
+        if len(brut) > MAX_TAILLE_FICHIER_OCTETS:
+            raise StarletteHTTPException(
+                status_code=413,
+                detail=f"Fichier '{nom_propre}' trop volumineux ({len(brut) / (1024 * 1024):.1f} Mo ; maximum 25 Mo).",
+            )
+        contenus.append((nom_propre, brut))
 
-        with Image.open(chemin_image) as im:
-            gris = im.convert("L")
-            agrandi = gris.resize((gris.width * 2, gris.height * 2), Image.Resampling.LANCZOS)
-            contraste = ImageOps.autocontrast(agrandi)
-            return pytesseract.image_to_string(contraste, lang="eng+fra", config="--psm 6") or ""
-    except Exception:
-        return ""
+    items = []
+    with tempfile.TemporaryDirectory(prefix="ocr_uploads_") as dossier_tmp:
+        for idx, (nom, brut) in enumerate(contenus):
+            ext = os.path.splitext(nom)[1].lower()
+            chemin_tmp = os.path.join(dossier_tmp, f"img_{idx}{ext}")
+            with open(chemin_tmp, "wb") as f:
+                f.write(brut)
+            items.append({"image_path": chemin_tmp, "image_name": nom})
 
+        # Le dossier temporaire est supprimé automatiquement à la sortie du bloc.
+        analyse = pipeline.analyze_images(
+            items,
+            config,
+            profile_id=pid_effectif,
+            ocr_provider=prov,
+            api_key=cle,
+        )
 
-def _extraire_champs_tableau(texte: str, label_index: dict) -> list[dict]:
-    """Extrait les lignes de type tableau (Libellé  Valeur  Min-Max  Unité) sans modifier extraction.py."""
-    import extraction
+    results_avec_rapports = []
+    for res in analyse.get("results") or []:
+        copie = dict(res)
+        copie["report_text"] = reporting.build_case_report(res)
+        results_avec_rapports.append(copie)
 
-    candidats: list[dict] = []
-    for ligne_origine in (texte or "").splitlines():
-        ligne = ligne_origine.strip()
-        if not ligne:
-            continue
-        m = _LIGNE_TABLEAU_RE.match(ligne)
-        if not m:
-            continue
-        label = m.group(1).strip()
-        val_str = m.group(2).strip()
-        unit_str = m.group(3).strip()
+    summary = analyse.get("summary") or {}
+    reponse = {
+        "disclaimer": DISCLAIMER,
+        "results": results_avec_rapports,
+        "summary": summary,
+        "summary_report": reporting.build_summary_report(summary),
+        "csv_text": reporting.results_to_csv_text(analyse.get("results") or []),
+        "pdf_base64": None,
+        "pdf_info": {
+            "generated": False,
+            "filename": None,
+            "pages": None,
+            "engine": None,
+            "warnings": [],
+            "errors": [],
+        },
+    }
+
+    if include_pdf and (config.get("pdf") or {}).get("enabled", True):
+        nom_pdf = f"rapport_OCR_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
         try:
-            nombre = float(val_str.replace(",", "."))
-        except ValueError:
-            nombre = None
-        candidats.append(
-            {
-                "label": label,
-                "field_id": None,
-                "value": val_str,
-                "unit": unit_str,
-                "number": nombre,
-                "status": "unknown",
-                "source": ligne_origine,
-            }
-        )
-    if not candidats:
-        return []
-    return extraction.match_fields(candidats, label_index)
+            with tempfile.TemporaryDirectory(prefix="ocr_pdf_") as dossier_pdf:
+                chemin_pdf = os.path.join(dossier_pdf, "rapport.pdf")
+                res_pdf = pdf_report.generer_pdf_rapport(
+                    {"results": analyse.get("results") or [], "summary": summary},
+                    chemin_pdf,
+                    config=config,
+                )
+                reponse["pdf_info"]["warnings"] = res_pdf.get("warnings") or []
+                reponse["pdf_info"]["errors"] = res_pdf.get("errors") or []
+                reponse["pdf_info"]["pages"] = res_pdf.get("pages")
+                reponse["pdf_info"]["engine"] = res_pdf.get("engine")
+                if res_pdf.get("success"):
+                    with open(chemin_pdf, "rb") as f_pdf:
+                        pdf_bytes = f_pdf.read()
+                    reponse["pdf_base64"] = base64.b64encode(pdf_bytes).decode("ascii")
+                    reponse["pdf_info"]["generated"] = True
+                    reponse["pdf_info"]["filename"] = nom_pdf
+            # Sortie du bloc ``with`` : dossier_pdf (et le .tex/.log intermédiaires)
+            # est entièrement supprimé du disque.
+        except Exception as exc:
+            reponse["pdf_info"]["errors"].append(
+                f"Erreur inattendue lors de la génération du PDF : {type(exc).__name__} : {exc}"
+            )
+
+    return JSONResponse(content=json.loads(json.dumps(reponse, ensure_ascii=False)))
 
 
-def _charger_resultats_existants(outputs_dir: str) -> dict | None:
-    chemin_json = os.path.join(outputs_dir, "resultats.json")
-    if not os.path.isfile(chemin_json):
-        return None
-    try:
-        with open(chemin_json, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict) and "results" in data and "summary" in data:
-            return data
-    except (OSError, json.JSONDecodeError):
-        return None
-    return None
+def _construire_html() -> str:
+    """Construit la page HTML autonome de l'interface d'upload (CSS/JS intégrés)."""
+    return _HTML_PAGE.replace("__DISCLAIMER__", DISCLAIMER)
 
 
-def _construire_email_html(summary: dict, rapport_path: str) -> tuple[str, str]:
-    by_status = summary.get("by_status") or {}
-    issues_by_cat = summary.get("issues_by_category") or {}
-    comparisons = summary.get("comparisons") or []
-    total = summary.get("total", 0)
-    nb_ok = sum(1 for c in comparisons if c.get("match"))
-    taux = f"{(nb_ok / total * 100):.1f} %" if total > 0 else "N/A"
+@app.get("/", response_class=HTMLResponse)
+def page_accueil() -> str:
+    """Sert l'interface web d'upload et d'analyse d'images."""
+    return _construire_html()
 
-    sujet = f"[Simulation pédagogique] Synthèse de vérification ({total} dossiers)"
-    lignes_pb = "".join(
-        f"<tr><td style='padding:6px 10px;border-bottom:1px solid #e2e8f0;'>{_LABELS_PROBLEMES.get(cat, cat)}</td>"
-        f"<td style='padding:6px 10px;border-bottom:1px solid #e2e8f0;text-align:right;font-weight:700;'>{cnt}</td></tr>"
-        for cat, cnt in issues_by_cat.items()
-    ) or "<tr><td colspan='2' style='padding:8px;color:#64748b;'>Aucun problème détecté.</td></tr>"
 
-    html = f"""<!DOCTYPE html>
+_HTML_PAGE = r"""<!DOCTYPE html>
 <html lang="fr">
-<head><meta charset="UTF-8"><title>{sujet}</title></head>
-<body style="margin:0;padding:16px;background:#f6f8fa;font-family:Segoe UI,Arial,sans-serif;color:#1f2328;">
-  <div style="max-width:640px;margin:0 auto;background:#ffffff;border:1px solid #d0d7de;border-radius:8px;overflow:hidden;">
-    <div style="background:#0d1117;color:#e6edf3;padding:16px 20px;border-bottom:3px solid #238636;">
-      <h2 style="margin:0;font-size:18px;">Synthèse de vérification des dossiers fictifs</h2>
-      <p style="margin:6px 0 0 0;font-size:12px;color:#d29922;">{DISCLAIMER}</p>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analyse OCR d'images — simulation pédagogique</title>
+<style>
+  :root {
+    --bg: #f3f5fa; --card: #ffffff; --ink: #1a2333; --muted: #5c677a;
+    --border: #dde3ee; --primary: #1d5eff; --primary-dark: #1448cc;
+    --green: #137a44; --green-bg: #e7f6ec; --orange: #9a4e00; --orange-bg: #fff3e0;
+    --blue: #1d4ed8; --blue-bg: #e8f0ff; --red: #b42318; --red-bg: #fdecea;
+    --gray: #475467; --gray-bg: #eef1f6;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; background: var(--bg); color: var(--ink); line-height: 1.5; }
+  header { background: linear-gradient(135deg, #163a8c, #1d5eff); color: #fff; padding: 26px 20px; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  header h1 { margin: 0 0 6px; font-size: 1.65rem; }
+  header p { margin: 4px 0; opacity: .95; font-size: .95rem; }
+  header a { color: #dbe7ff; font-size: .88rem; }
+  main { padding: 22px 20px 60px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(16,24,40,.04); }
+  .card h2 { margin: 0 0 14px; font-size: 1.15rem; }
+  #dropzone { border: 2px dashed #9cb4e8; border-radius: 10px; padding: 30px 16px; text-align: center; cursor: pointer; background: #f8faff; transition: .15s; }
+  #dropzone:hover, #dropzone.drag { background: #eaf1ff; border-color: var(--primary); }
+  #dropzone strong { display: block; font-size: 1.05rem; margin-bottom: 6px; }
+  .muted { color: var(--muted); font-size: .88rem; }
+  .btn { border: none; border-radius: 8px; padding: 10px 18px; font-size: .95rem; font-weight: 600; cursor: pointer; background: var(--primary); color: #fff; }
+  .btn:hover { background: var(--primary-dark); }
+  .btn:disabled { background: #9db4e8; cursor: not-allowed; }
+  .btn-secondary { background: #eef2f9; color: var(--ink); border: 1px solid var(--border); }
+  .btn-secondary:hover { background: #e0e7f5; }
+  .btn-sm { padding: 6px 11px; font-size: .82rem; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-top: 12px; }
+  #fileList { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin-top: 14px; }
+  .thumb { border: 1px solid var(--border); border-radius: 9px; padding: 8px; background: #fff; position: relative; }
+  .thumb img { width: 100%; height: 105px; object-fit: contain; background: #f6f7fb; border-radius: 5px; }
+  .thumb .nom { font-size: .8rem; font-weight: 600; word-break: break-all; margin-top: 6px; }
+  .thumb .taille { font-size: .74rem; color: var(--muted); }
+  .thumb button { position: absolute; top: 12px; right: 12px; background: rgba(255,255,255,.92); border: 1px solid var(--border); border-radius: 50%; width: 25px; height: 25px; cursor: pointer; line-height: 1; }
+  .providers { display: grid; grid-template-columns: repeat(auto-fit, minmax(205px, 1fr)); gap: 10px; }
+  .prov-opt { border: 1.5px solid var(--border); border-radius: 10px; padding: 11px 12px; cursor: pointer; background: #fff; }
+  .prov-opt input { margin-right: 6px; }
+  .prov-opt.selected { border-color: var(--primary); background: #f2f6ff; }
+  .prov-opt .titre { font-weight: 600; font-size: .9rem; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .72rem; font-weight: 700; }
+  .badge.local { background: var(--green-bg); color: var(--green); }
+  .badge.cloud { background: var(--blue-bg); color: var(--blue); }
+  .badge.ok { background: var(--green-bg); color: var(--green); }
+  .badge.warn { background: var(--orange-bg); color: var(--orange); }
+  .info-box { margin-top: 14px; padding: 13px 15px; border-radius: 9px; background: #f7f9fc; border: 1px solid var(--border); font-size: .9rem; }
+  .info-box a { color: var(--primary); }
+  .privacy { margin-top: 10px; padding: 10px 13px; border-radius: 8px; font-size: .86rem; font-weight: 500; }
+  .privacy.local { background: var(--green-bg); color: var(--green); }
+  .privacy.cloud { background: var(--orange-bg); color: var(--orange); }
+  .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 14px; }
+  label.lbl { display: block; font-weight: 600; font-size: .88rem; margin-bottom: 5px; }
+  select, input[type="password"], input[type="text"] { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; font-size: .92rem; background: #fff; }
+  .summary-pills { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+  .pill { padding: 6px 12px; border-radius: 8px; font-weight: 700; font-size: .85rem; background: #eef1f6; }
+  .st-COHERENT_SELON_REGLES { background: var(--green-bg); color: var(--green); }
+  .st-A_VERIFIER { background: var(--orange-bg); color: var(--orange); }
+  .st-NON_EVALUABLE { background: var(--blue-bg); color: var(--blue); }
+  .st-REJETE { background: var(--red-bg); color: var(--red); }
+  .res-card { border: 1px solid var(--border); border-radius: 11px; margin-bottom: 16px; overflow: hidden; background: #fff; }
+  .res-head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 16px; background: #f8faff; border-bottom: 1px solid var(--border); }
+  .res-head h3 { margin: 0; font-size: 1rem; word-break: break-all; }
+  .res-body { display: grid; grid-template-columns: 1fr 1.35fr; gap: 18px; padding: 16px; }
+  @media (max-width: 860px) { .res-body { grid-template-columns: 1fr; } }
+  pre.ocr { white-space: pre-wrap; word-break: break-word; background: #f6f8fc; border: 1px solid var(--border); border-radius: 8px; padding: 10px; max-height: 280px; overflow: auto; font-size: .82rem; margin: 6px 0 0; }
+  table { width: 100%; border-collapse: collapse; font-size: .83rem; }
+  th, td { border-bottom: 1px solid var(--border); text-align: left; padding: 6px 7px; vertical-align: top; }
+  th { background: #f4f6fb; font-weight: 600; }
+  ul.liste { margin: 6px 0; padding-left: 20px; font-size: .85rem; }
+  .alert-err { background: var(--red-bg); color: var(--red); padding: 12px 15px; border-radius: 9px; margin-bottom: 14px; font-weight: 500; }
+  .spinner { display: inline-block; width: 15px; height: 15px; border: 2px solid rgba(255,255,255,.4); border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -2px; margin-right: 7px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .dl-bar { display: flex; flex-wrap: wrap; gap: 9px; margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Analyse OCR d'images de documents</h1>
+    <p>__DISCLAIMER__ — Aucun diagnostic médical : vérification technique des champs extraits par OCR.</p>
+    <a href="/docs" target="_blank">Documentation API interactive (/docs)</a>
+  </div>
+</header>
+<main class="wrap">
+
+  <div class="card">
+    <h2>1. Sélectionnez vos images (photos ou scans de documents)</h2>
+    <div id="dropzone">
+      <strong>Glissez-déposez vos images ici ou cliquez pour parcourir</strong>
+      <span class="muted">Formats acceptés : JPG, JPEG, PNG, WEBP, BMP, TIFF — plusieurs images possibles</span>
+      <input type="file" id="fileInput" accept="image/*,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff" multiple hidden>
     </div>
-    <div style="padding:18px 20px;">
-      <p style="margin-top:0;font-size:14px;">Bonjour,<br/>Voici le récapitulatif du lot traité (<strong>{total} dossiers</strong>, conformité : <strong>{taux}</strong>).</p>
-      <table style="width:100%;border-collapse:collapse;margin:12px 0;font-size:13px;">
-        <tr style="background:#f6f8fa;">
-          <th style="text-align:left;padding:7px 10px;border-bottom:1px solid #d0d7de;">Statut technique</th>
-          <th style="text-align:right;padding:7px 10px;border-bottom:1px solid #d0d7de;">Dossiers</th>
-        </tr>
-        <tr><td style="padding:6px 10px;border-bottom:1px solid #e5e9ef;color:#1a7f37;font-weight:600;">{COHERENT_SELON_REGLES}</td><td style="padding:6px 10px;border-bottom:1px solid #e5e9ef;text-align:right;font-weight:700;">{by_status.get(COHERENT_SELON_REGLES, 0)}</td></tr>
-        <tr><td style="padding:6px 10px;border-bottom:1px solid #e5e9ef;color:#9a6700;font-weight:600;">{A_VERIFIER}</td><td style="padding:6px 10px;border-bottom:1px solid #e5e9ef;text-align:right;font-weight:700;">{by_status.get(A_VERIFIER, 0)}</td></tr>
-        <tr><td style="padding:6px 10px;border-bottom:1px solid #e5e9ef;color:#59636e;font-weight:600;">{NON_EVALUABLE}</td><td style="padding:6px 10px;border-bottom:1px solid #e5e9ef;text-align:right;font-weight:700;">{by_status.get(NON_EVALUABLE, 0)}</td></tr>
-        <tr><td style="padding:6px 10px;color:#cf222e;font-weight:600;">{REJETE}</td><td style="padding:6px 10px;text-align:right;font-weight:700;">{by_status.get(REJETE, 0)}</td></tr>
-      </table>
-      <h4 style="margin:14px 0 6px 0;font-size:13px;color:#59636e;">Problèmes par catégorie</h4>
-      <table style="width:100%;border-collapse:collapse;font-size:13px;">{lignes_pb}</table>
-      <p style="margin:14px 0 0 0;font-size:12px;color:#59636e;">Rapport complet : <code>{rapport_path}</code></p>
+    <div class="toolbar">
+      <span class="muted" id="fileCount">Aucune image sélectionnée.</span>
+      <button class="btn btn-secondary btn-sm" id="clearBtn" type="button">Tout effacer</button>
     </div>
-    <div style="background:#f6f8fa;padding:10px 20px;border-top:1px solid #e5e9ef;font-size:11px;color:#59636e;">
-      Mention obligatoire : {DISCLAIMER} — Aucune conclusion médicale n'est produite.
+    <div id="fileList"></div>
+  </div>
+
+  <div class="card">
+    <h2>2. Choisissez le moteur OCR et les options</h2>
+    <div class="providers" id="providersBox">Chargement des moteurs OCR...</div>
+    <div id="providerInfo"></div>
+
+    <div class="form-row">
+      <div>
+        <label class="lbl" for="profileSelect">Profil de vérification (facultatif)</label>
+        <select id="profileSelect">
+          <option value="">Auto-détection (« Profil : ... ») ou sans profil obligatoire</option>
+        </select>
+      </div>
+      <div id="apiKeyBox" style="display:none;">
+        <label class="lbl" for="apiKeyInput">Clé API pour cette analyse (facultatif si déjà définie côté serveur)</label>
+        <input type="password" id="apiKeyInput" autocomplete="off" placeholder="Collez votre clé API — jamais enregistrée sur le disque">
+      </div>
+    </div>
+
+    <div class="toolbar" style="margin-top:18px;">
+      <span class="muted">Les images uploadées sont supprimées du serveur dès la fin de la requête.</span>
+      <button class="btn" id="analyzeBtn" type="button" disabled>Analyser les images</button>
     </div>
   </div>
+
+  <div id="errorBox"></div>
+
+  <div id="resultsSection" style="display:none;">
+    <div class="card">
+      <h2>Résultats de l'analyse</h2>
+      <p class="muted" style="margin-top:0;" id="resultsDisclaimer"></p>
+      <div class="summary-pills" id="summaryPills"></div>
+      <div class="dl-bar">
+        <button class="btn btn-sm" id="dlPdf" type="button">⬇ Rapport PDF (LaTeX)</button>
+        <button class="btn btn-secondary btn-sm" id="dlGlobal" type="button">⬇ Rapport global (.txt)</button>
+        <button class="btn btn-secondary btn-sm" id="dlJson" type="button">⬇ Résultats (.json)</button>
+        <button class="btn btn-secondary btn-sm" id="dlCsv" type="button">⬇ Tableau (.csv)</button>
+      </div>
+      <p class="muted" id="pdfStatus" style="margin:6px 0 10px;"></p>
+      <div id="resultsList"></div>
+    </div>
+  </div>
+
+</main>
+<script>
+let selectedFiles = [];
+let selectedUrls = [];
+let providersData = [];
+let defaultProvider = "tesseract";
+let lastResult = null;
+
+function esc(v) {
+  if (v === null || v === undefined) return "";
+  return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function fmtSize(bytes) {
+  if (bytes < 1024) return bytes + " o";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " Ko";
+  return (bytes / (1024 * 1024)).toFixed(2) + " Mo";
+}
+
+function currentProviderId() {
+  const checked = document.querySelector('input[name="ocrProvider"]:checked');
+  return checked ? checked.value : defaultProvider;
+}
+
+async function loadProviders() {
+  try {
+    const r = await fetch("/api/providers");
+    const data = await r.json();
+    providersData = data.providers || [];
+    defaultProvider = data.default_provider || "tesseract";
+    const psel = document.getElementById("profileSelect");
+    (data.profiles || []).forEach(p => {
+      const opt = document.createElement("option");
+      opt.value = p; opt.textContent = p;
+      psel.appendChild(opt);
+    });
+    renderProviders();
+  } catch (e) {
+    document.getElementById("providersBox").textContent = "Erreur de chargement des moteurs : " + e;
+  }
+}
+
+function renderProviders() {
+  const box = document.getElementById("providersBox");
+  box.innerHTML = "";
+  providersData.forEach(p => {
+    const div = document.createElement("label");
+    div.className = "prov-opt" + (p.id === currentProviderId() ? " selected" : "");
+    const kindBadge = p.kind === "local"
+      ? '<span class="badge local">Local</span>'
+      : '<span class="badge cloud">Cloud API</span>';
+    div.innerHTML = '<input type="radio" name="ocrProvider" value="' + esc(p.id) + '"' +
+      (p.id === currentProviderId() ? " checked" : "") + "> " +
+      '<div style="display:inline-block;width:calc(100% - 28px);vertical-align:top;">' +
+      '<div class="titre">' + esc(p.label) + '</div>' +
+      '<div style="margin-top:5px;">' + kindBadge + '</div></div>';
+    div.addEventListener("click", () => {
+      setTimeout(() => {
+        document.querySelectorAll(".prov-opt").forEach(el => el.classList.remove("selected"));
+        div.classList.add("selected");
+        renderProviderInfo();
+      }, 0);
+    });
+    box.appendChild(div);
+  });
+  renderProviderInfo();
+}
+
+function renderProviderInfo() {
+  const pid = currentProviderId();
+  const p = providersData.find(x => x.id === pid);
+  if (!p) return;
+  const isCloud = p.kind === "cloud";
+  let statutHtml = "";
+  if (pid === "tesseract") {
+    statutHtml = p.available
+      ? '<span class="badge ok">Tesseract détecté sur la machine</span>'
+      : '<span class="badge warn">Binaire Tesseract non trouvé — voyez l\'installation ci-dessous</span>';
+  } else if (pid === "rapidocr") {
+    statutHtml = p.available
+      ? '<span class="badge ok">RapidOCR prêt (modèles chargés au 1er appel)</span>'
+      : '<span class="badge warn">Package rapidocr non installé</span>';
+  } else {
+    statutHtml = p.key_configured
+      ? '<span class="badge ok">Clé trouvée dans les variables d\'environnement du serveur</span>'
+      : '<span class="badge warn">Clé non définie dans l\'environnement — à saisir ci-dessous ou à exporter</span>';
+  }
+
+  document.getElementById("apiKeyBox").style.display = isCloud ? "block" : "none";
+  document.getElementById("providerInfo").innerHTML =
+    '<div class="info-box">' +
+      '<div>' + statutHtml + '</div>' +
+      '<p style="margin:8px 0 4px;">' + esc(p.description) + '</p>' +
+      '<div class="muted"><strong>Installation / configuration :</strong> ' + esc(p.setup_hint) + '</div>' +
+      '<div style="margin-top:4px;"><a href="' + esc(p.docs_url) + '" target="_blank" rel="noopener">Documentation officielle du moteur</a></div>' +
+    '</div>' +
+    '<div class="privacy ' + (isCloud ? "cloud" : "local") + '">' + esc(p.privacy_note) + '</div>';
+}
+
+function addFiles(fileList) {
+  for (const f of fileList) {
+    selectedFiles.push(f);
+    selectedUrls.push(URL.createObjectURL(f));
+  }
+  renderFileList();
+}
+
+function renderFileList() {
+  const box = document.getElementById("fileList");
+  box.innerHTML = "";
+  selectedFiles.forEach((f, idx) => {
+    const card = document.createElement("div");
+    card.className = "thumb";
+    card.innerHTML = '<button type="button" title="Retirer">×</button>' +
+      '<img src="' + selectedUrls[idx] + '" alt="aperçu">' +
+      '<div class="nom">' + esc(f.name) + '</div>' +
+      '<div class="taille">' + fmtSize(f.size) + '</div>';
+    card.querySelector("button").addEventListener("click", () => {
+      URL.revokeObjectURL(selectedUrls[idx]);
+      selectedFiles.splice(idx, 1);
+      selectedUrls.splice(idx, 1);
+      renderFileList();
+    });
+    box.appendChild(card);
+  });
+  document.getElementById("fileCount").textContent = selectedFiles.length
+    ? selectedFiles.length + " image(s) sélectionnée(s)."
+    : "Aucune image sélectionnée.";
+  document.getElementById("analyzeBtn").disabled = selectedFiles.length === 0;
+}
+
+const dz = document.getElementById("dropzone");
+const fi = document.getElementById("fileInput");
+dz.addEventListener("click", () => fi.click());
+dz.addEventListener("dragover", e => { e.preventDefault(); dz.classList.add("drag"); });
+dz.addEventListener("dragleave", () => dz.classList.remove("drag"));
+dz.addEventListener("drop", e => {
+  e.preventDefault(); dz.classList.remove("drag");
+  if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files);
+});
+fi.addEventListener("change", () => {
+  if (fi.files) addFiles(fi.files);
+  fi.value = "";
+});
+document.getElementById("clearBtn").addEventListener("click", () => {
+  selectedUrls.forEach(u => URL.revokeObjectURL(u));
+  selectedFiles = []; selectedUrls = [];
+  renderFileList();
+});
+
+function telecharger(nom, contenu, mime) {
+  const blob = new Blob([contenu], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = nom;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function telechargerPdfBase64(nom, b64) {
+  const brut = atob(b64);
+  const octets = new Uint8Array(brut.length);
+  for (let i = 0; i < brut.length; i++) octets[i] = brut.charCodeAt(i);
+  const blob = new Blob([octets], { type: "application/pdf" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = nom || "rapport_OCR.pdf";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function majStatutPdf(data, telechargementAuto) {
+  const info = data.pdf_info || {};
+  const box = document.getElementById("pdfStatus");
+  if (data.pdf_base64) {
+    let msg = "Rapport PDF LaTeX généré automatiquement (" + esc(info.pages || 1) + " page(s)";
+    if (info.engine) msg += ", moteur : " + esc(info.engine);
+    msg += ")" + (telechargementAuto ? " — le téléchargement a été lancé." : " — prêt à être téléchargé.");
+    msg += " Bouton « Rapport PDF (LaTeX) » pour le retélécharger.";
+    let html = '<div>' + msg + '</div>';
+    if ((info.warnings || []).length) {
+      html += '<ul class="liste">' + info.warnings.map(w => '<li>' + esc(w) + '</li>').join("") + '</ul>';
+    }
+    box.innerHTML = html;
+  } else {
+    const errs = (info.errors || []).concat(info.warnings || []);
+    const detail = errs.length ? errs.join(" ; ") : "génération PDF désactivée.";
+    box.innerHTML = '<div class="alert-err">PDF LaTeX non disponible : ' + esc(detail) + '</div>';
+  }
+}
+
+document.getElementById("analyzeBtn").addEventListener("click", async () => {
+  const errBox = document.getElementById("errorBox");
+  errBox.innerHTML = "";
+  if (!selectedFiles.length) return;
+
+  const btn = document.getElementById("analyzeBtn");
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>Analyse OCR et génération du rapport PDF...';
+
+  const fd = new FormData();
+  selectedFiles.forEach(f => fd.append("files", f, f.name));
+  fd.append("ocr_provider", currentProviderId());
+  const pid = document.getElementById("profileSelect").value;
+  if (pid) fd.append("profile_id", pid);
+  const cle = document.getElementById("apiKeyInput").value.trim();
+  if (cle) fd.append("api_key", cle);
+
+  try {
+    const r = await fetch("/api/analyze", { method: "POST", body: fd });
+    const data = await r.json();
+    if (!r.ok) {
+      const detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data);
+      throw new Error(detail);
+    }
+    lastResult = data;
+    renderResults(data);
+  } catch (e) {
+    errBox.innerHTML = '<div class="alert-err">Erreur : ' + esc(e.message || e) + '<br>' + esc("__DISCLAIMER__") + '</div>';
+  } finally {
+    btn.disabled = selectedFiles.length === 0;
+    btn.textContent = "Analyser les images";
+  }
+});
+
+function renderResults(data) {
+  document.getElementById("resultsSection").style.display = "block";
+  document.getElementById("resultsDisclaimer").textContent = data.disclaimer || "";
+  const s = data.summary || {};
+  const bs = s.by_status || {};
+  let pills = '<span class="pill">Total : ' + esc(s.total || 0) + '</span>';
+  Object.keys(bs).forEach(k => {
+    if (bs[k] > 0 || k in bs) pills += '<span class="pill st-' + esc(k) + '">' + esc(k) + ' : ' + esc(bs[k]) + '</span>';
+  });
+  document.getElementById("summaryPills").innerHTML = pills;
+
+  const list = document.getElementById("resultsList");
+  list.innerHTML = "";
+  (data.results || []).forEach((res, idx) => {
+    const tr = res.text_result || {};
+    const card = document.createElement("div");
+    card.className = "res-card";
+
+    let champsHtml = "";
+    const extraits = res.extracted_fields || [];
+    const normParLabel = {};
+    (res.normalized_fields || []).forEach((n, i) => { normParLabel[i] = n; });
+    if (extraits.length) {
+      champsHtml = '<table><thead><tr><th>Libellé lu</th><th>Valeur orig.</th><th>Unité orig.</th><th>Normalisé</th><th>État</th></tr></thead><tbody>';
+      extraits.forEach((f, i) => {
+        const n = normParLabel[i] || {};
+        const valNorm = n.normalized_value !== null && n.normalized_value !== undefined
+          ? esc(n.normalized_value) + " " + esc(n.normalized_unit || "") : "—";
+        champsHtml += '<tr><td>' + esc(f.label) + (f.field_id ? ' <span class="muted">(' + esc(f.field_id) + ')</span>' : '') + '</td>' +
+          '<td>' + esc(f.value) + '</td><td>' + esc(f.unit || "") + '</td><td>' + valNorm + '</td><td>' + esc(n.status || f.status) + '</td></tr>';
+      });
+      champsHtml += '</tbody></table>';
+    } else {
+      champsHtml = '<p class="muted">Aucun champ extrait.</p>';
+    }
+
+    const issues = res.issues || [];
+    const issuesHtml = issues.length
+      ? '<ul class="liste">' + issues.map(p => '<li><strong>' + esc(p.code) + '</strong> : ' + esc(p.message) + '</li>').join('') + '</ul>'
+      : '<p class="muted">Aucun problème de règle détecté.</p>';
+
+    const warns = (res.warnings || []).map(w => "Avertissement : " + w);
+    const errs = (tr.errors || []).map(e => "Erreur : " + e);
+    const allMsg = warns.concat(errs);
+    const msgHtml = allMsg.length
+      ? '<ul class="liste">' + allMsg.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul>'
+      : '';
+
+    const previewUrl = idx < selectedUrls.length ? selectedUrls[idx] : "";
+    card.innerHTML =
+      '<div class="res-head">' +
+        '<div><h3>' + esc(res.image_name || res.case_id) + '</h3>' +
+        '<div class="muted">Moteur : ' + esc(tr.provider || "") + (res.profile_id ? ' | Profil : ' + esc(res.profile_id) : '') + '</div></div>' +
+        '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">' +
+          '<span class="pill st-' + esc(res.status) + '">' + esc(res.status) + '</span>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-dl="' + idx + '">⬇ Rapport .txt</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="res-body">' +
+        '<div>' +
+          (previewUrl ? '<img src="' + previewUrl + '" style="max-width:100%;max-height:220px;border:1px solid var(--border);border-radius:8px;background:#fff;">' : '') +
+          '<label class="lbl" style="margin-top:10px;">Texte extrait par l\'OCR</label>' +
+          '<pre class="ocr">' + esc(tr.text || "(aucun texte extrait)") + '</pre>' +
+        '</div>' +
+        '<div>' +
+          '<label class="lbl">Champs extraits (valeur et unité d\'origine conservées)</label>' + champsHtml +
+          '<label class="lbl" style="margin-top:10px;">Problèmes détectés par les règles</label>' + issuesHtml +
+          (msgHtml ? '<label class="lbl" style="margin-top:10px;">Messages de traitement</label>' + msgHtml : '') +
+        '</div>' +
+      '</div>';
+    list.appendChild(card);
+  });
+
+  list.querySelectorAll("button[data-dl]").forEach(b => {
+    b.addEventListener("click", () => {
+      const idx = parseInt(b.getAttribute("data-dl"), 10);
+      const res = lastResult.results[idx];
+      telecharger("rapport_" + res.case_id + ".txt", res.report_text, "text/plain;charset=utf-8");
+    });
+  });
+  majStatutPdf(data, false);
+  if (data.pdf_base64) {
+    const nomPdf = (data.pdf_info && data.pdf_info.filename) || "rapport_OCR.pdf";
+    setTimeout(() => {
+      telechargerPdfBase64(nomPdf, data.pdf_base64);
+      majStatutPdf(data, true);
+    }, 350);
+  }
+  document.getElementById("resultsSection").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+document.getElementById("dlPdf").addEventListener("click", () => {
+  if (!lastResult) return;
+  if (lastResult.pdf_base64) {
+    const nomPdf = (lastResult.pdf_info && lastResult.pdf_info.filename) || "rapport_OCR.pdf";
+    telechargerPdfBase64(nomPdf, lastResult.pdf_base64);
+  } else {
+    majStatutPdf(lastResult, false);
+  }
+});
+document.getElementById("dlGlobal").addEventListener("click", () => {
+  if (lastResult) telecharger("rapport_global.txt", lastResult.summary_report, "text/plain;charset=utf-8");
+});
+document.getElementById("dlJson").addEventListener("click", () => {
+  if (!lastResult) return;
+  const propre = {
+    disclaimer: lastResult.disclaimer,
+    summary: lastResult.summary,
+    results: (lastResult.results || []).map(r => {
+      const copie = Object.assign({}, r);
+      delete copie.report_text;
+      return copie;
+    })
+  };
+  telecharger("resultats.json", JSON.stringify(propre, null, 2), "application/json;charset=utf-8");
+});
+document.getElementById("dlCsv").addEventListener("click", () => {
+  if (lastResult) telecharger("resultats.csv", "\uFEFF" + lastResult.csv_text, "text/csv;charset=utf-8");
+});
+
+loadProviders();
+</script>
 </body>
-</html>"""
-    return sujet, html
-
-
-# ---------------------------------------------------------------------------
-# Onglet 1 : Scanner interactif
-# ---------------------------------------------------------------------------
-
-
-def _onglet_scanner(config: dict) -> None:
-    manifest_path = common.resolve_path(config, "manifest") if config else os.path.join(PROJECT_DIR, "data", "manifest.csv")
-    manifest_rows = common.load_csv_rows(manifest_path) if os.path.isfile(manifest_path) else []
-
-    expected_path = common.resolve_path(config, "expected_status") if config else ""
-    expected_map = validation.load_expected_statuses(expected_path) if expected_path and os.path.isfile(expected_path) else {}
-
-    col_gauche, col_droite = st.columns([0.95, 1.45], gap="large")
-
-    selected_row = None
-    uploaded_file = None
-
-    with col_gauche:
-        s1, s2 = st.columns([1.05, 1.95])
-        with s1:
-            source_mode = st.selectbox(
-                "Source",
-                options=["Dossiers existants", "Importer fichier"],
-                label_visibility="collapsed",
-            )
-        with s2:
-            if source_mode == "Dossiers existants" and manifest_rows:
-                row_map = {r.get("case_id", ""): r for r in manifest_rows}
-                cid_choisi = st.selectbox(
-                    "Dossier",
-                    options=list(row_map.keys()),
-                    format_func=lambda k: f"{k} ({row_map[k].get('profile_id') or 'générique'})",
-                    label_visibility="collapsed",
-                )
-                selected_row = row_map[cid_choisi]
-            else:
-                uploaded_file = st.file_uploader(
-                    "Fichier",
-                    type=["jpg", "jpeg", "png", "txt"],
-                    label_visibility="collapsed",
-                )
-
-        img_data_uri = None
-        legende_doc = ""
-        if selected_row is not None:
-            img_rel = selected_row.get("image_path") or ""
-            img_abs = img_rel if os.path.isabs(img_rel) else os.path.join(PROJECT_DIR, img_rel)
-            img_data_uri = _image_vers_base64(img_abs)
-            legende_doc = os.path.basename(img_rel) or selected_row.get("case_id", "")
-        elif uploaded_file is not None and not uploaded_file.name.lower().endswith(".txt"):
-            b64 = base64.b64encode(uploaded_file.getvalue()).decode("ascii")
-            ext = os.path.splitext(uploaded_file.name)[1].lower().lstrip(".")
-            mime = "jpeg" if ext in ("jpg", "jpeg") else (ext or "png")
-            img_data_uri = f"data:image/{mime};base64,{b64}"
-            legende_doc = uploaded_file.name
-        elif uploaded_file is not None:
-            legende_doc = uploaded_file.name
-
-        scanner_slot = st.empty()
-        scanner_slot.markdown(
-            _rendre_cadre_scanner(img_data_uri, scanning=False, legende=legende_doc),
-            unsafe_allow_html=True,
-        )
-
-    with col_droite:
-        # 1) Sélection obligatoire du type d'examen (profil) AVANT de scanner
-        profiles_list = [p for p in (config.get("profiles") or []) if isinstance(p, dict) and p.get("profile_id")]
-        profiles_req_map = {p["profile_id"]: list(p.get("required_fields") or []) for p in profiles_list}
-        profile_options = [""] + list(profiles_req_map.keys())
-
-        default_prof = ""
-        if selected_row is not None:
-            cand_prof = (selected_row.get("profile_id") or "").strip()
-            if cand_prof in profile_options:
-                default_prof = cand_prof
-
-        p1, p2 = st.columns([1.2, 1.8])
-        with p1:
-            profil_choisi = st.selectbox(
-                "Type d'examen (avant scan)",
-                options=profile_options,
-                index=profile_options.index(default_prof),
-                format_func=lambda p: "Aucun profil (sans champs obligatoires)" if not p else p,
-                key=f"prof_sel_{selected_row.get('case_id') if selected_row else 'upload'}",
-            )
-        with p2:
-            if profil_choisi and profiles_req_map.get(profil_choisi):
-                requis_txt = ", ".join(f"`{f}`" for f in profiles_req_map[profil_choisi])
-                st.caption(f"**Champs obligatoires vérifiés pour `{profil_choisi}` :** {requis_txt}")
-            else:
-                st.caption("**Aucun champ obligatoire** (seules les unités, contradictions et bornes sont vérifiées).")
-
-        c1, c2, c3 = st.columns([1.45, 1.15, 0.9])
-        with c1:
-            methode = st.selectbox(
-                "Méthode",
-                options=["OCR Image + secours .txt", "Transcription .txt uniquement"],
-                label_visibility="collapsed",
-            )
-        with c2:
-            sauvegarder = st.toggle(
-                "Sauvegarder rapport",
-                value=False,
-                help="Enregistre le rapport texte dans outputs/rapports/ (fonction existante du projet).",
-            )
-        with c3:
-            lancer_scan = st.button(
-                "Scanner",
-                icon=":material/document_scanner:",
-                type="primary",
-                width="stretch",
-            )
-
-        if lancer_scan:
-            scanner_slot.markdown(
-                _rendre_cadre_scanner(img_data_uri, scanning=True, legende=legende_doc),
-                unsafe_allow_html=True,
-            )
-
-            cfg_scan = dict(config)
-            cfg_scan["ocr"] = dict(config.get("ocr") or {})
-            cfg_scan["ocr"]["enabled"] = methode == "OCR Image + secours .txt"
-
-            catalogue = normalization.load_field_catalog(cfg_scan)
-            label_index = normalization.build_label_index(catalogue)
-            rules = validation.load_rules(cfg_scan)
-
-            t0 = time.monotonic()
-            if selected_row is not None:
-                row_to_run = dict(selected_row)
-                row_to_run["profile_id"] = profil_choisi
-                res = pipeline.process_case(row_to_run, cfg_scan, label_index, rules)
-            elif uploaded_file is not None:
-                with tempfile.TemporaryDirectory() as tmp_dir:
-                    cid_up = os.path.splitext(uploaded_file.name)[0] or "CASE_UPLOAD"
-                    img_p, txt_p = "", ""
-                    if uploaded_file.name.lower().endswith(".txt"):
-                        txt_p = os.path.join(tmp_dir, f"{cid_up}.txt")
-                        with open(txt_p, "wb") as f:
-                            f.write(uploaded_file.getvalue())
-                    else:
-                        ext = os.path.splitext(uploaded_file.name)[1].lower() or ".jpg"
-                        img_p = os.path.join(tmp_dir, f"{cid_up}{ext}")
-                        with open(img_p, "wb") as f:
-                            f.write(uploaded_file.getvalue())
-                    cfg_scan["paths"] = dict(config.get("paths") or {})
-                    cfg_scan["paths"]["images_dir"] = tmp_dir
-                    cfg_scan["paths"]["transcriptions_dir"] = tmp_dir
-                    res = pipeline.process_case(
-                        {"case_id": cid_up, "image_path": img_p, "transcription_path": txt_p, "profile_id": profil_choisi},
-                        cfg_scan,
-                        label_index,
-                        rules,
-                    )
-                    # Si c'est un bilan en tableau (4 colonnes sans « : ») et que l'extraction standard
-                    # n'a reconnu aucun champ, tenter une lecture tabulaire agrandie (2x).
-                    nb_reconnus = sum(1 for f in (res.get("extracted_fields") or []) if f.get("field_id"))
-                    if img_p and nb_reconnus == 0:
-                        texte_tab = _ocr_tableau_ameliore(img_p)
-                        champs_tab = _extraire_champs_tableau(texte_tab, label_index)
-                        if champs_tab:
-                            res["text_result"] = {
-                                "text": texte_tab,
-                                "success": True,
-                                "source": "image_ocr_tableau",
-                                "warnings": list((res.get("text_result") or {}).get("warnings") or []),
-                                "errors": [],
-                            }
-                            res["extracted_fields"] = champs_tab
-                            res["normalized_fields"] = normalization.normalize_fields(
-                                champs_tab,
-                                cfg_scan.get("units") or [],
-                                cfg_scan.get("conversions") or [],
-                            )
-                            res = validation.validate_case(res, rules)
-            else:
-                scanner_slot.markdown(
-                    _rendre_cadre_scanner(img_data_uri, scanning=False, legende=legende_doc),
-                    unsafe_allow_html=True,
-                )
-                st.warning("Sélectionnez un dossier ou importez un fichier.")
-                return
-
-            # Appliquer explicitement le profil choisi par l'utilisateur pour vérifier les champs obligatoires
-            if profil_choisi:
-                champs_actuels = [
-                    f for f in (res.get("extracted_fields") or [])
-                    if not (isinstance(f, dict) and f.get("label") == "__profil_selectionne__")
-                ]
-                champs_actuels.insert(
-                    0,
-                    {
-                        "label": "__profil_selectionne__",
-                        "field_id": None,
-                        "value": profil_choisi,
-                        "unit": None,
-                        "number": None,
-                        "status": "unknown",
-                        "source": f"Profil : {profil_choisi}",
-                    },
-                )
-                res["extracted_fields"] = champs_actuels
-                res = validation.validate_case(res, rules)
-                res["extracted_fields"] = [
-                    f for f in (res.get("extracted_fields") or [])
-                    if not (isinstance(f, dict) and f.get("label") == "__profil_selectionne__")
-                ]
-
-            ecoule = time.monotonic() - t0
-            if ecoule < 0.65:
-                time.sleep(0.65 - ecoule)
-
-            scanner_slot.markdown(
-                _rendre_cadre_scanner(img_data_uri, scanning=False, legende=legende_doc),
-                unsafe_allow_html=True,
-            )
-
-            saved_path = None
-            if sauvegarder:
-                outputs_dir = common.resolve_path(config, "outputs_dir")
-                rapports_dir = os.path.join(outputs_dir, "rapports")
-                os.makedirs(rapports_dir, exist_ok=True)
-                cid_out = res.get("case_id") or "CASE_SCAN"
-                saved_path = os.path.join(rapports_dir, f"{cid_out}.txt")
-                with open(saved_path, "w", encoding="utf-8") as f:
-                    f.write(reporting.build_case_report(res))
-
-            st.session_state["last_scan_result"] = res
-            st.session_state["last_scan_saved"] = saved_path
-
-        res = st.session_state.get("last_scan_result")
-        saved_path = st.session_state.get("last_scan_saved")
-
-        st.markdown('<div class="panel-head">Erreurs et anomalies détectées</div>', unsafe_allow_html=True)
-        if res is None:
-            st.caption("Cliquez sur **Scanner** pour analyser le document.")
-        else:
-            issues = res.get("issues") or []
-            errors_tr = (res.get("text_result") or {}).get("errors") or []
-            if not issues and not errors_tr:
-                st.markdown('<div class="ok-row">Aucune erreur de validation détectée.</div>', unsafe_allow_html=True)
-            else:
-                blocs = [
-                    f'<div class="err-row"><strong>[{pb.get("code")}]</strong> {pb.get("message")}</div>'
-                    for pb in issues
-                ] + [
-                    f'<div class="err-row"><strong>[LECTURE]</strong> {err}</div>'
-                    for err in errors_tr
-                ]
-                st.markdown(f'<div class="err-scroll">{"".join(blocs)}</div>', unsafe_allow_html=True)
-
-        st.markdown('<div class="panel-head">Résultat et informations extraites</div>', unsafe_allow_html=True)
-        if res is not None:
-            cid_res = res.get("case_id") or ""
-            statut = res.get("status") or ""
-            tr = res.get("text_result") or {}
-            comp = validation.compare_expected_status(cid_res, statut, expected_map) if cid_res in expected_map else None
-
-            info_meta = f"Dossier `{cid_res}` | Source `{tr.get('source', 'unknown')}`"
-            if comp and comp.get("expected"):
-                info_meta += f" | Attendu `{comp['expected']}` ({'Conforme' if comp['match'] else 'Écart'})"
-            if saved_path:
-                info_meta += f" | Sauvegardé : `{os.path.basename(saved_path)}`"
-
-            st.markdown(
-                f"{_html_statut(statut)} &nbsp; "
-                f"<span style='font-size:0.82rem;opacity:0.75;'>{info_meta}</span>",
-                unsafe_allow_html=True,
-            )
-
-            convertis = [n for n in (res.get("normalized_fields") or []) if n.get("status") == "converted"]
-            if convertis:
-                chips = "".join(
-                    f'<span class="conv-inline">{n.get("label")}: {n.get("value")} {n.get("unit")} → {n.get("normalized_value")} {n.get("normalized_unit")}</span>'
-                    for n in convertis
-                )
-                st.markdown(chips, unsafe_allow_html=True)
-
-            extraits = res.get("extracted_fields") or []
-            normalises = res.get("normalized_fields") or []
-            if extraits:
-                lignes = []
-                for idx, ch in enumerate(extraits):
-                    nf = normalises[idx] if idx < len(normalises) else {}
-                    lignes.append(
-                        {
-                            "Libellé": ch.get("label") or "",
-                            "field_id": ch.get("field_id") or "—",
-                            "Origine": f"{ch.get('value') or ''} {ch.get('unit') or ''}".strip() or "—",
-                            "Normalisé": (
-                                f"{nf.get('normalized_value')} {nf.get('normalized_unit') or ''}".strip()
-                                if nf.get("normalized_value") is not None
-                                else "—"
-                            ),
-                            "État": nf.get("status") or "—",
-                        }
-                    )
-                st.dataframe(lignes, width="stretch", hide_index=True, height=240)
-            else:
-                st.caption("Aucun champ extrait sur ce document.")
-
-
-# ---------------------------------------------------------------------------
-# Onglet 2 : Lot complet (Graphiques sans rognage + tableau pleine largeur)
-# ---------------------------------------------------------------------------
-
-
-def _onglet_lot(config_path: str, config: dict) -> None:
-    outputs_dir = common.resolve_path(config, "outputs_dir") if config else os.path.join(PROJECT_DIR, "outputs")
-
-    b1, b2, b3, b4 = st.columns([1.4, 0.9, 0.9, 0.9])
-    lancer = b1.button("Traiter tous les dossiers", icon=":material/play_arrow:", type="primary", width="stretch")
-
-    if lancer:
-        with st.spinner("Exécution du pipeline sur le lot..."):
-            st.session_state["pipeline_output"] = pipeline.run_pipeline(config_path)
-
-    sortie = st.session_state.get("pipeline_output") or _charger_resultats_existants(outputs_dir)
-    for col, nom, mime in [
-        (b2, "resultats.csv", "text/csv"),
-        (b3, "resultats.json", "application/json"),
-        (b4, "rapport_global.txt", "text/plain"),
-    ]:
-        p = os.path.join(outputs_dir, nom)
-        if os.path.isfile(p):
-            with open(p, "rb") as f:
-                col.download_button(nom, data=f.read(), file_name=nom, mime=mime, icon=":material/download:", width="stretch")
-
-    if not sortie:
-        st.caption("Cliquez sur **Traiter tous les dossiers** pour générer la synthèse.")
-        return
-
-    summary = sortie.get("summary") or {}
-    results = sortie.get("results") or []
-    by_status = summary.get("by_status") or {}
-    issues_by_cat = summary.get("issues_by_category") or {}
-    comparisons = summary.get("comparisons") or []
-
-    total = summary.get("total", len(results))
-    nb_ok = sum(1 for c in comparisons if c.get("match"))
-    taux = f"{(nb_ok / total * 100):.1f} %" if total > 0 else "N/A"
-
-    st.markdown(
-        f"""
-        <div class="kpi-grid">
-            <div class="kpi-card"><div class="kpi-lbl">Total</div><div class="kpi-val" style="color:#0969da;">{total}</div></div>
-            <div class="kpi-card"><div class="kpi-lbl">Cohérents</div><div class="kpi-val" style="color:{_COULEURS_STATUTS[COHERENT_SELON_REGLES]};">{by_status.get(COHERENT_SELON_REGLES, 0)}</div></div>
-            <div class="kpi-card"><div class="kpi-lbl">À vérifier</div><div class="kpi-val" style="color:{_COULEURS_STATUTS[A_VERIFIER]};">{by_status.get(A_VERIFIER, 0)}</div></div>
-            <div class="kpi-card"><div class="kpi-lbl">Non évaluables</div><div class="kpi-val" style="color:{_COULEURS_STATUTS[NON_EVALUABLE]};">{by_status.get(NON_EVALUABLE, 0)}</div></div>
-            <div class="kpi-card"><div class="kpi-lbl">Rejetés</div><div class="kpi-val" style="color:{_COULEURS_STATUTS[REJETE]};">{by_status.get(REJETE, 0)}</div></div>
-            <div class="kpi-card"><div class="kpi-lbl">Conformité</div><div class="kpi-val" style="color:#0969da;">{taux}</div></div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    g1, g2 = st.columns([1, 1], gap="medium")
-
-    with g1:
-        st.markdown('<div class="panel-head">Répartition par statut de vérification</div>', unsafe_allow_html=True)
-        df_s = pd.DataFrame([{"Statut": s, "Dossiers": by_status.get(s, 0)} for s in _COULEURS_STATUTS])
-        ch_s = (
-            alt.Chart(df_s)
-            .mark_arc(innerRadius=36, outerRadius=70)
-            .encode(
-                theta=alt.Theta("Dossiers:Q"),
-                color=alt.Color(
-                    "Statut:N",
-                    scale=alt.Scale(domain=list(_COULEURS_STATUTS.keys()), range=list(_COULEURS_STATUTS.values())),
-                    legend=alt.Legend(orient="bottom", columns=2, title=None, labelLimit=220),
-                ),
-                tooltip=["Statut", "Dossiers"],
-            )
-            .properties(height=245, padding={"top": 14, "bottom": 6, "left": 8, "right": 8})
-            .configure_view(strokeWidth=0)
-        )
-        st.altair_chart(ch_s, width="stretch", theme="streamlit")
-
-    with g2:
-        st.markdown('<div class="panel-head">Problèmes détectés par catégorie</div>', unsafe_allow_html=True)
-        if issues_by_cat:
-            df_i = pd.DataFrame(
-                [{"Catégorie": _LABELS_PROBLEMES.get(k, k), "Nombre": v} for k, v in issues_by_cat.items()]
-            )
-            ch_i = (
-                alt.Chart(df_i)
-                .mark_bar(color="#0969da", cornerRadiusTopRight=5, cornerRadiusBottomRight=5)
-                .encode(
-                    x=alt.X("Nombre:Q", title="Nombre de problèmes", axis=alt.Axis(tickMinStep=1, format="d")),
-                    y=alt.Y("Catégorie:N", sort="-x", title=None, axis=alt.Axis(labelLimit=200)),
-                    tooltip=["Catégorie", "Nombre"],
-                )
-                .properties(height=245, padding={"top": 14, "bottom": 6, "left": 8, "right": 14})
-                .configure_view(strokeWidth=0)
-            )
-            st.altair_chart(ch_i, width="stretch", theme="streamlit")
-        else:
-            st.caption("Aucun problème détecté.")
-
-    st.markdown('<div class="panel-head">Tableau complet des dossiers traités</div>', unsafe_allow_html=True)
-    comp_map = {c.get("case_id"): c for c in comparisons}
-    st.dataframe(
-        [
-            {
-                "Dossier": r.get("case_id"),
-                "Profil": _extraire_profil_resultat(r),
-                "Statut obtenu": r.get("status"),
-                "Statut attendu": comp_map.get(r.get("case_id"), {}).get("expected", "—"),
-                "Conforme": "Oui" if comp_map.get(r.get("case_id"), {}).get("match") else "Non",
-                "Source": (r.get("text_result") or {}).get("source", ""),
-                "Erreurs": len(r.get("issues") or []),
-            }
-            for r in results
-        ],
-        width="stretch",
-        hide_index=True,
-        height=240,
-    )
-
-
-# ---------------------------------------------------------------------------
-# Onglet 3 : E-mail HTML & Automatisation planifiée
-# ---------------------------------------------------------------------------
-
-
-def _onglet_email_html(config: dict) -> None:
-    outputs_dir = common.resolve_path(config, "outputs_dir") if config else os.path.join(PROJECT_DIR, "outputs")
-    sortie = st.session_state.get("pipeline_output") or _charger_resultats_existants(outputs_dir)
-    summary = (sortie or {}).get("summary") or {"total": 0, "by_status": {}, "issues_by_category": {}, "comparisons": []}
-    rapport_path = os.path.join(outputs_dir, "rapport_global.txt")
-    auto_path = os.path.join(outputs_dir, "email_automation.json")
-
-    sujet_defaut, html_defaut = _construire_email_html(summary, rapport_path)
-
-    if "email_html_content" not in st.session_state:
-        st.session_state["email_html_content"] = html_defaut
-
-    e1, e2, e3, e4 = st.columns([1.2, 1.0, 1.3, 1.0])
-    with e1:
-        mode_vue = st.selectbox(
-            "Format",
-            options=["Aperçu HTML (par défaut)", "Modifier le code HTML"],
-            label_visibility="collapsed",
-        )
-    with e2:
-        if st.button("Regénérer HTML", icon=":material/refresh:", width="stretch"):
-            st.session_state["email_html_content"] = html_defaut
-    with e3:
-        if st.button("Automatisation périodique", icon=":material/schedule:", type="primary", width="stretch"):
-            st.session_state["show_automation"] = not st.session_state.get("show_automation", False)
-    with e4:
-        st.download_button(
-            "Exporter .html",
-            data=st.session_state["email_html_content"].encode("utf-8"),
-            file_name="rapport_email.html",
-            mime="text/html",
-            icon=":material/download:",
-            width="stretch",
-        )
-
-    if st.session_state.get("show_automation"):
-        st.markdown('<div class="panel-head">Configuration de l\'envoi automatisé (HTML)</div>', unsafe_allow_html=True)
-        a1, a2, a3, a4 = st.columns([1.3, 1.3, 0.9, 0.9])
-        with a1:
-            freq = st.selectbox("Fréquence d'envoi", options=list(_FREQUENCES_CRON.keys()), label_visibility="collapsed")
-        with a2:
-            destinataire = st.text_input(
-                "Destinataire",
-                value="rapport-pedagogique@exemple.local",
-                label_visibility="collapsed",
-                placeholder="destinataire@exemple.local",
-            )
-        with a3:
-            if st.button("Activer", icon=":material/check_circle:", type="primary", width="stretch"):
-                os.makedirs(outputs_dir, exist_ok=True)
-                html_out = os.path.join(outputs_dir, "rapport_email.html")
-                with open(html_out, "w", encoding="utf-8") as f:
-                    f.write(st.session_state["email_html_content"])
-                regle_auto = {
-                    "enabled": True,
-                    "format": "html",
-                    "frequency_label": freq,
-                    "cron": _FREQUENCES_CRON[freq],
-                    "recipient": destinataire,
-                    "subject": sujet_defaut,
-                    "html_file": html_out,
-                    "updated_at": datetime.datetime.now().isoformat(timespec="seconds"),
-                    "disclaimer": DISCLAIMER,
-                }
-                with open(auto_path, "w", encoding="utf-8") as f:
-                    json.dump(regle_auto, f, ensure_ascii=False, indent=2)
-                st.toast(f"Automatisation enregistrée : {freq}", icon=":material/schedule:")
-        with a4:
-            if st.button("Désactiver", icon=":material/cancel:", width="stretch"):
-                if os.path.isfile(auto_path):
-                    os.remove(auto_path)
-                    st.toast("Automatisation désactivée.", icon=":material/cancel:")
-
-        if os.path.isfile(auto_path):
-            with open(auto_path, "r", encoding="utf-8") as f:
-                cfg_auto = json.load(f)
-            st.caption(
-                f"Planification active : **{cfg_auto.get('frequency_label')}** (`{cfg_auto.get('cron')}`) "
-                f"→ `{cfg_auto.get('recipient')}` | Fichier prêt : `outputs/rapport_email.html`"
-            )
-
-    st.caption(f"Objet : **{sujet_defaut}**")
-    if mode_vue == "Modifier le code HTML":
-        st.session_state["email_html_content"] = st.text_area(
-            "Code HTML",
-            value=st.session_state["email_html_content"],
-            height=360,
-            label_visibility="collapsed",
-        )
-    else:
-        st.iframe(st.session_state["email_html_content"], height=400)
-
-
-# ---------------------------------------------------------------------------
-# Onglet 4 : Tests & Configuration
-# ---------------------------------------------------------------------------
-
-
-def _onglet_tests(config: dict) -> None:
-    t1, t2 = st.columns([1.0, 1.3], gap="medium")
-    with t1:
-        b1, b2 = st.columns(2)
-        run_b = b1.button("Tests Dev B", icon=":material/science:", type="primary", width="stretch")
-        run_all = b2.button("Tous les tests", icon=":material/checklist:", width="stretch")
-
-        if run_b or run_all:
-            cmd = [sys.executable, "-m", "pytest", "-v"]
-            if run_b:
-                cmd.append("tests/test_normalization_validation.py")
-            with st.spinner("Exécution de pytest..."):
-                proc = subprocess.run(cmd, cwd=PROJECT_DIR, capture_output=True, text=True)
-            st.session_state["pytest_out"] = (proc.returncode, (proc.stdout or "") + "\n" + (proc.stderr or ""))
-
-        if "pytest_out" in st.session_state:
-            code, texte = st.session_state["pytest_out"]
-            if code == 0:
-                st.markdown('<div class="ok-row">Tests exécutés avec succès (PASSED).</div>', unsafe_allow_html=True)
-            else:
-                st.markdown(f'<div class="err-row">pytest terminé avec le code {code}.</div>', unsafe_allow_html=True)
-            st.code(texte, language="text")
-        else:
-            st.caption("Lancez pytest pour vérifier les modules.")
-
-    with t2:
-        st.markdown('<div class="panel-head">Règles actives de la configuration</div>', unsafe_allow_html=True)
-        regles = config.get("rules") or []
-        if regles:
-            st.dataframe(
-                [
-                    {
-                        "rule_id": r.get("rule_id"),
-                        "Catégorie": r.get("category"),
-                        "Active": "Oui" if r.get("enabled") else "Non",
-                        "Action": r.get("action"),
-                    }
-                    for r in regles
-                ],
-                width="stretch",
-                hide_index=True,
-                height=175,
-            )
-        champs = config.get("fields") or []
-        if champs:
-            st.markdown('<div class="panel-head">Catalogue de champs configurés</div>', unsafe_allow_html=True)
-            st.dataframe(
-                [
-                    {
-                        "field_id": f.get("field_id"),
-                        "Dimension": f.get("dimension"),
-                        "Unités": ", ".join(f.get("accepted_units") or []) or "—",
-                    }
-                    for f in champs
-                ],
-                width="stretch",
-                hide_index=True,
-                height=190,
-            )
-
-
-# ---------------------------------------------------------------------------
-# Point d'entrée principal
-# ---------------------------------------------------------------------------
-
-
-def run_app() -> None:
-    # Barre latérale regroupant tous les paramètres (anciennement dans le menu ⋮)
-    with st.sidebar:
-        st.markdown("#### Paramètres d'affichage")
-        mode_theme = st.selectbox(
-            "Thème de l'application",
-            options=["Auto", "Clair", "Sombre"],
-            index=0,
-            help="Auto suit les préférences de votre navigateur / système.",
-        )
-        wide_mode = st.toggle("Mode large (Wide mode)", value=True)
-
-        st.markdown("---")
-        st.markdown("#### Configuration")
-        configs = _configs_disponibles()
-        config_choisie = st.selectbox("Fichier JSON", options=configs, index=0)
-        config_path = os.path.join(PROJECT_DIR, config_choisie)
-        config = common.load_config(config_path) if os.path.isfile(config_path) else {}
-
-        st.caption(
-            f"Champs : **{len(config.get('fields') or [])}** • "
-            f"Unités : **{len(config.get('units') or [])}** • "
-            f"Profils : **{len(config.get('profiles') or [])}** • "
-            f"Règles : **{len(validation.load_rules(config))}**"
-        )
-
-        st.markdown("---")
-        st.markdown("#### Actions")
-        if st.button("Réexécuter (Rerun)", icon=":material/refresh:", width="stretch"):
-            st.rerun()
-        if st.button("Vider le cache (Clear cache)", icon=":material/delete_sweep:", width="stretch"):
-            st.cache_data.clear()
-            st.cache_resource.clear()
-            for cle in ("pipeline_output", "last_scan_result", "last_scan_saved", "pytest_out", "email_html_content"):
-                st.session_state.pop(cle, None)
-            st.rerun()
-
-        st.markdown("---")
-        with st.expander("À propos (About)", expanded=False):
-            st.markdown(
-                "**Projet n° 9 — ENSET Mohammedia**\n\n"
-                "Outil pédagogique de vérification de dossiers fictifs (OCR, normalisation, règles).\n\n"
-                f"Mention obligatoire : *{DISCLAIMER}*"
-            )
-
-    _injecter_css(mode_theme=mode_theme, wide_mode=wide_mode)
-
-    st.markdown(
-        f'<div class="top-bar">'
-        f'<span class="top-title">medical_diagnostic_demo — Scanner & Vérificateur</span>'
-        f'<span class="top-disclaimer">{DISCLAIMER}</span>'
-        f"</div>",
-        unsafe_allow_html=True,
-    )
-
-    tab1, tab2, tab3, tab4 = st.tabs(
-        [
-            ":material/document_scanner: Scanner",
-            ":material/dashboard: Lot complet",
-            ":material/mail: E-mail HTML",
-            ":material/science: Tests & Config",
-        ]
-    )
-
-    with tab1:
-        _onglet_scanner(config)
-    with tab2:
-        _onglet_lot(config_path, config)
-    with tab3:
-        _onglet_email_html(config)
-    with tab4:
-        _onglet_tests(config)
-
-
-if __name__ == "__main__":
-    run_app()
+</html>
+"""

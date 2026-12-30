@@ -6,12 +6,18 @@ __pycache__/
 .venv/
 venv/
 
+# Outils installés localement (ex. Tesseract sans sudo)
+.local/
+
+# Secrets et clés API locales
+.env
+.env.*
+!.env.example
+
+# Fichiers temporaires d'upload
+uploads/
+tmp/
+
 # Sorties générées
 outputs/*
 !outputs/.gitkeep
-
-# Données d'exemple et images (fichiers locaux)
-data/images/inbox/*
-!data/images/inbox/.gitkeep
-data/transcriptions/*
-!data/transcriptions/.gitkeep
