@@ -51,6 +51,15 @@ st.set_page_config(
 
 _PROFIL_RE = re.compile(r"profil\s*:\s*([A-Za-z0-9_-]+)", re.IGNORECASE)
 
+# Ligne tabulaire de laboratoire : "Libellé   [▲] 159   130 - 170   g/L"
+_LIGNE_TABLEAU_RE = re.compile(
+    r"^([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ\s\(\)/-]{1,48}?)\s+"
+    r"(?:[▲▼A]\s+)?"
+    r"([+-]?(?:\d+(?:[.,]\d+)?|\.\d+))\s+"
+    r"(?:\d+(?:[.,]\d+)?\s*[-–]\s*\d+(?:[.,]\d+)?)\s+"
+    r"(\S+)\s*$"
+)
+
 _FREQUENCES_CRON = {
     "Chaque jour (08:00)": "0 8 * * *",
     "Chaque semaine (Lundi 08:00)": "0 8 * * 1",
@@ -426,6 +435,58 @@ def _rendre_cadre_scanner(img_data_uri: str | None, scanning: bool, legende: str
     return f'<div class="{classe}">{effet}{contenu}</div>'
 
 
+def _ocr_tableau_ameliore(chemin_image: str) -> str:
+    """Exécute un OCR agrandi (2x niveaux de gris, --psm 6) utile pour les bilans en tableau."""
+    if not chemin_image or not os.path.isfile(chemin_image):
+        return ""
+    try:
+        import pytesseract
+        from PIL import Image, ImageOps
+
+        with Image.open(chemin_image) as im:
+            gris = im.convert("L")
+            agrandi = gris.resize((gris.width * 2, gris.height * 2), Image.Resampling.LANCZOS)
+            contraste = ImageOps.autocontrast(agrandi)
+            return pytesseract.image_to_string(contraste, lang="eng+fra", config="--psm 6") or ""
+    except Exception:
+        return ""
+
+
+def _extraire_champs_tableau(texte: str, label_index: dict) -> list[dict]:
+    """Extrait les lignes de type tableau (Libellé  Valeur  Min-Max  Unité) sans modifier extraction.py."""
+    import extraction
+
+    candidats: list[dict] = []
+    for ligne_origine in (texte or "").splitlines():
+        ligne = ligne_origine.strip()
+        if not ligne:
+            continue
+        m = _LIGNE_TABLEAU_RE.match(ligne)
+        if not m:
+            continue
+        label = m.group(1).strip()
+        val_str = m.group(2).strip()
+        unit_str = m.group(3).strip()
+        try:
+            nombre = float(val_str.replace(",", "."))
+        except ValueError:
+            nombre = None
+        candidats.append(
+            {
+                "label": label,
+                "field_id": None,
+                "value": val_str,
+                "unit": unit_str,
+                "number": nombre,
+                "status": "unknown",
+                "source": ligne_origine,
+            }
+        )
+    if not candidats:
+        return []
+    return extraction.match_fields(candidats, label_index)
+
+
 def _charger_resultats_existants(outputs_dir: str) -> dict | None:
     chemin_json = os.path.join(outputs_dir, "resultats.json")
     if not os.path.isfile(chemin_json):
@@ -554,6 +615,33 @@ def _onglet_scanner(config: dict) -> None:
         )
 
     with col_droite:
+        # 1) Sélection obligatoire du type d'examen (profil) AVANT de scanner
+        profiles_list = [p for p in (config.get("profiles") or []) if isinstance(p, dict) and p.get("profile_id")]
+        profiles_req_map = {p["profile_id"]: list(p.get("required_fields") or []) for p in profiles_list}
+        profile_options = [""] + list(profiles_req_map.keys())
+
+        default_prof = ""
+        if selected_row is not None:
+            cand_prof = (selected_row.get("profile_id") or "").strip()
+            if cand_prof in profile_options:
+                default_prof = cand_prof
+
+        p1, p2 = st.columns([1.2, 1.8])
+        with p1:
+            profil_choisi = st.selectbox(
+                "Type d'examen (avant scan)",
+                options=profile_options,
+                index=profile_options.index(default_prof),
+                format_func=lambda p: "Aucun profil (sans champs obligatoires)" if not p else p,
+                key=f"prof_sel_{selected_row.get('case_id') if selected_row else 'upload'}",
+            )
+        with p2:
+            if profil_choisi and profiles_req_map.get(profil_choisi):
+                requis_txt = ", ".join(f"`{f}`" for f in profiles_req_map[profil_choisi])
+                st.caption(f"**Champs obligatoires vérifiés pour `{profil_choisi}` :** {requis_txt}")
+            else:
+                st.caption("**Aucun champ obligatoire** (seules les unités, contradictions et bornes sont vérifiées).")
+
         c1, c2, c3 = st.columns([1.45, 1.15, 0.9])
         with c1:
             methode = st.selectbox(
@@ -591,7 +679,9 @@ def _onglet_scanner(config: dict) -> None:
 
             t0 = time.monotonic()
             if selected_row is not None:
-                res = pipeline.process_case(selected_row, cfg_scan, label_index, rules)
+                row_to_run = dict(selected_row)
+                row_to_run["profile_id"] = profil_choisi
+                res = pipeline.process_case(row_to_run, cfg_scan, label_index, rules)
             elif uploaded_file is not None:
                 with tempfile.TemporaryDirectory() as tmp_dir:
                     cid_up = os.path.splitext(uploaded_file.name)[0] or "CASE_UPLOAD"
@@ -609,11 +699,32 @@ def _onglet_scanner(config: dict) -> None:
                     cfg_scan["paths"]["images_dir"] = tmp_dir
                     cfg_scan["paths"]["transcriptions_dir"] = tmp_dir
                     res = pipeline.process_case(
-                        {"case_id": cid_up, "image_path": img_p, "transcription_path": txt_p, "profile_id": ""},
+                        {"case_id": cid_up, "image_path": img_p, "transcription_path": txt_p, "profile_id": profil_choisi},
                         cfg_scan,
                         label_index,
                         rules,
                     )
+                    # Si c'est un bilan en tableau (4 colonnes sans « : ») et que l'extraction standard
+                    # n'a reconnu aucun champ, tenter une lecture tabulaire agrandie (2x).
+                    nb_reconnus = sum(1 for f in (res.get("extracted_fields") or []) if f.get("field_id"))
+                    if img_p and nb_reconnus == 0:
+                        texte_tab = _ocr_tableau_ameliore(img_p)
+                        champs_tab = _extraire_champs_tableau(texte_tab, label_index)
+                        if champs_tab:
+                            res["text_result"] = {
+                                "text": texte_tab,
+                                "success": True,
+                                "source": "image_ocr_tableau",
+                                "warnings": list((res.get("text_result") or {}).get("warnings") or []),
+                                "errors": [],
+                            }
+                            res["extracted_fields"] = champs_tab
+                            res["normalized_fields"] = normalization.normalize_fields(
+                                champs_tab,
+                                cfg_scan.get("units") or [],
+                                cfg_scan.get("conversions") or [],
+                            )
+                            res = validation.validate_case(res, rules)
             else:
                 scanner_slot.markdown(
                     _rendre_cadre_scanner(img_data_uri, scanning=False, legende=legende_doc),
@@ -621,6 +732,31 @@ def _onglet_scanner(config: dict) -> None:
                 )
                 st.warning("Sélectionnez un dossier ou importez un fichier.")
                 return
+
+            # Appliquer explicitement le profil choisi par l'utilisateur pour vérifier les champs obligatoires
+            if profil_choisi:
+                champs_actuels = [
+                    f for f in (res.get("extracted_fields") or [])
+                    if not (isinstance(f, dict) and f.get("label") == "__profil_selectionne__")
+                ]
+                champs_actuels.insert(
+                    0,
+                    {
+                        "label": "__profil_selectionne__",
+                        "field_id": None,
+                        "value": profil_choisi,
+                        "unit": None,
+                        "number": None,
+                        "status": "unknown",
+                        "source": f"Profil : {profil_choisi}",
+                    },
+                )
+                res["extracted_fields"] = champs_actuels
+                res = validation.validate_case(res, rules)
+                res["extracted_fields"] = [
+                    f for f in (res.get("extracted_fields") or [])
+                    if not (isinstance(f, dict) and f.get("label") == "__profil_selectionne__")
+                ]
 
             ecoule = time.monotonic() - t0
             if ecoule < 0.65:

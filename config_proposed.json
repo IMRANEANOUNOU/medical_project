@@ -7,11 +7,7 @@
     "outputs_dir": "outputs"
   },
   "images": {
-    "extensions": [
-      ".jpg",
-      ".jpeg",
-      ".png"
-    ]
+    "extensions": [".jpg", ".jpeg", ".png"]
   },
   "ocr": {
     "enabled": true,
@@ -20,544 +16,526 @@
   "fields": [
     {
       "field_id": "temperature",
-      "labels": [
-        "Température",
-        "Temperature"
-      ],
-      "synonyms": [
-        "Temp",
-        "T°"
-      ],
+      "labels": ["Température", "Temperature", "Température corporelle", "Body temperature"],
+      "synonyms": ["Temp", "T°", "Temp."],
       "dimension": "temperature",
-      "accepted_units": [
-        "C",
-        "°C",
-        "F",
-        "°F"
-      ],
+      "accepted_units": ["C", "°C", "F", "°F", "K"],
       "target_unit": "C",
       "min_possible": -20.0,
       "max_possible": 60.0
     },
     {
       "field_id": "weight",
-      "labels": [
-        "Poids"
-      ],
-      "synonyms": [
-        "Weight",
-        "Masse"
-      ],
+      "labels": ["Poids", "Weight", "Masse corporelle", "Body weight"],
+      "synonyms": ["Masse", "Mass"],
       "dimension": "mass",
-      "accepted_units": [
-        "kg",
-        "g"
-      ],
+      "accepted_units": ["kg", "g", "lb"],
       "target_unit": "kg",
       "min_possible": 0.5,
       "max_possible": 500.0
     },
     {
       "field_id": "height",
-      "labels": [
-        "Taille"
-      ],
-      "synonyms": [
-        "Height"
-      ],
+      "labels": ["Taille", "Height", "Stature"],
+      "synonyms": ["Hauteur"],
       "dimension": "length",
-      "accepted_units": [
-        "cm",
-        "m"
-      ],
+      "accepted_units": ["cm", "m", "mm"],
       "target_unit": "cm",
       "min_possible": 20.0,
       "max_possible": 300.0
     },
     {
       "field_id": "heart_rate",
-      "labels": [
-        "Fréquence cardiaque",
-        "Frequence cardiaque"
-      ],
-      "synonyms": [
-        "Pouls",
-        "FC",
-        "Heart rate"
-      ],
+      "labels": ["Fréquence cardiaque", "Frequence cardiaque", "Heart rate", "Rythme cardiaque"],
+      "synonyms": ["Pouls", "Pulse", "FC", "HR"],
       "dimension": "frequency",
-      "accepted_units": [
-        "bpm"
-      ],
+      "accepted_units": ["bpm", "/min", "batt/min"],
       "target_unit": "bpm",
       "min_possible": 10.0,
       "max_possible": 300.0
     },
     {
       "field_id": "glucose",
-      "labels": [
-        "Glycémie",
-        "Glycemie"
-      ],
-      "synonyms": [
-        "Glucose"
-      ],
+      "labels": ["Glycémie", "Glycemie", "Glucose", "Glycémie à jeun", "Blood glucose", "Fasting glucose"],
+      "synonyms": ["Sucre sanguin", "GLY", "GLU"],
       "dimension": "mass_concentration",
-      "accepted_units": [
-        "g/L",
-        "mg/dL"
-      ],
+      "accepted_units": ["g/L", "mg/dL", "mg/L", "mmol/L"],
       "target_unit": "g/L",
       "min_possible": 0.01,
       "max_possible": 30.0
     },
     {
       "field_id": "hemoglobin",
-      "labels": [
-        "Hémoglobine",
-        "Hemoglobine"
-      ],
-      "synonyms": [
-        "Hb"
-      ],
+      "labels": ["Hémoglobine", "Hemoglobine", "Haemoglobin", "Hemoglobin"],
+      "synonyms": ["Hb", "HGB", "Haemoglobin (Hb)", "Hemoglobin (Hb)"],
       "dimension": "mass_concentration",
-      "accepted_units": [
-        "g/dL",
-        "g/L"
-      ],
+      "accepted_units": ["g/dL", "g/L", "mg/dL"],
       "target_unit": "g/L",
       "min_possible": 5.0,
       "max_possible": 400.0
     },
     {
       "field_id": "cholesterol",
-      "labels": [
-        "Cholestérol",
-        "Cholesterol"
-      ],
-      "synonyms": [
-        "Chol"
-      ],
+      "labels": ["Cholestérol", "Cholesterol", "Cholestérol total", "Total cholesterol"],
+      "synonyms": ["Chol", "CHOL", "CT"],
       "dimension": "mass_concentration",
-      "accepted_units": [
-        "g/L",
-        "mg/dL"
-      ],
+      "accepted_units": ["g/L", "mg/dL", "mmol/L"],
       "target_unit": "g/L",
       "min_possible": 0.1,
       "max_possible": 20.0
     },
     {
       "field_id": "creatinine",
-      "labels": [
-        "Créatinine",
-        "Creatinine"
-      ],
-      "synonyms": [
-        "Creat"
-      ],
+      "labels": ["Créatinine", "Creatinine", "Créatininémie", "Serum creatinine"],
+      "synonyms": ["Creat", "CREA"],
       "dimension": "mass_concentration",
-      "accepted_units": [
-        "mg/L",
-        "mg/dL"
-      ],
+      "accepted_units": ["mg/L", "mg/dL", "g/L", "µmol/L", "umol/L"],
       "target_unit": "g/L",
       "min_possible": 0.0001,
       "max_possible": 5.0
     },
     {
+      "field_id": "urea",
+      "labels": ["Urée", "Uree", "Urea", "Urée sanguine", "Blood urea"],
+      "synonyms": ["BUN"],
+      "dimension": "mass_concentration",
+      "accepted_units": ["g/L", "mg/dL", "mmol/L"],
+      "target_unit": "g/L",
+      "min_possible": 0.01,
+      "max_possible": 10.0
+    },
+    {
+      "field_id": "crp",
+      "labels": ["CRP", "Protéine C réactive", "Proteine C reactive", "C-Reactive Protein"],
+      "synonyms": ["hs-CRP", "CRP us"],
+      "dimension": "mass_concentration",
+      "accepted_units": ["mg/L", "mg/dL", "g/L"],
+      "target_unit": "g/L",
+      "min_possible": 0.0,
+      "max_possible": 5.0
+    },
+    {
+      "field_id": "sodium",
+      "labels": ["Sodium", "Natrémie", "Natremie"],
+      "synonyms": ["Na", "Na+"],
+      "dimension": "molar_concentration",
+      "accepted_units": ["mmol/L", "mol/L"],
+      "target_unit": "mmol/L",
+      "min_possible": 50.0,
+      "max_possible": 250.0
+    },
+    {
+      "field_id": "potassium",
+      "labels": ["Potassium", "Kaliémie", "Kaliemie"],
+      "synonyms": ["K", "K+"],
+      "dimension": "molar_concentration",
+      "accepted_units": ["mmol/L", "mol/L"],
+      "target_unit": "mmol/L",
+      "min_possible": 0.5,
+      "max_possible": 15.0
+    },
+    {
       "field_id": "systolic_bp",
-      "labels": [
-        "Pression systolique"
-      ],
-      "synonyms": [
-        "Tension systolique",
-        "PAS"
-      ],
+      "labels": ["Pression systolique", "Tension systolique", "Systolic BP", "Systolic blood pressure"],
+      "synonyms": ["PAS", "TAS", "SBP"],
       "dimension": "pressure",
-      "accepted_units": [
-        "mmHg"
-      ],
+      "accepted_units": ["mmHg", "cmHg", "kPa"],
       "target_unit": "mmHg",
       "min_possible": 20.0,
       "max_possible": 350.0
     },
     {
       "field_id": "diastolic_bp",
-      "labels": [
-        "Pression diastolique"
-      ],
-      "synonyms": [
-        "Tension diastolique",
-        "PAD"
-      ],
+      "labels": ["Pression diastolique", "Tension diastolique", "Diastolic BP", "Diastolic blood pressure"],
+      "synonyms": ["PAD", "TAD", "DBP"],
       "dimension": "pressure",
-      "accepted_units": [
-        "mmHg"
-      ],
+      "accepted_units": ["mmHg", "cmHg", "kPa"],
       "target_unit": "mmHg",
       "min_possible": 10.0,
       "max_possible": 250.0
     },
     {
       "field_id": "spo2",
-      "labels": [
-        "SpO2"
-      ],
-      "synonyms": [
-        "Sp02",
-        "Saturation O2",
-        "Saturation 02",
-        "Saturation"
-      ],
+      "labels": ["SpO2", "Saturation en oxygène", "Oxygen saturation"],
+      "synonyms": ["Sp02", "Saturation O2", "Saturation 02", "Saturation", "SaO2", "O2 Sat"],
       "dimension": "percentage",
-      "accepted_units": [
-        "%"
-      ],
+      "accepted_units": ["%"],
       "target_unit": "%",
       "min_possible": 0.0,
       "max_possible": 100.0
     },
     {
       "field_id": "pain_score",
-      "labels": [
-        "Niveau de douleur"
-      ],
-      "synonyms": [
-        "Douleur",
-        "EVA"
-      ],
+      "labels": ["Niveau de douleur", "Score de douleur", "Pain score", "Pain level", "Échelle de douleur"],
+      "synonyms": ["Douleur", "EVA", "Pain"],
       "dimension": "score",
-      "accepted_units": [
-        "pts",
-        "/10"
-      ],
+      "accepted_units": ["pts", "/10"],
       "target_unit": "pts",
       "min_possible": 0.0,
       "max_possible": 10.0
     },
     {
+      "field_id": "wbc",
+      "labels": ["White Blood Cell Count", "White Blood Cell Count (WBC)", "Leucocytes", "White blood cells"],
+      "synonyms": ["WBC", "Globules blancs", "GB", "Numération leucocytaire"],
+      "dimension": "cell_count",
+      "accepted_units": ["10*9/L", "10^9/L", "G/L", "K/µL", "/mm3", "/µL", "/uL"],
+      "target_unit": "10*9/L",
+      "min_possible": 0.0,
+      "max_possible": 500.0
+    },
+    {
+      "field_id": "rbc",
+      "labels": ["Red Blood Cell Count", "Red Blood Cell Count (RBC)", "Érythrocytes", "Erythrocytes", "Hématies", "Hematies", "Red blood cells"],
+      "synonyms": ["RBC", "Globules rouges", "GR"],
+      "dimension": "cell_count",
+      "accepted_units": ["10*12/L", "10^12/L", "T/L", "M/µL", "/mm3"],
+      "target_unit": "10*12/L",
+      "min_possible": 0.0,
+      "max_possible": 20.0
+    },
+    {
+      "field_id": "hematocrit",
+      "labels": ["Haematocrit (Hct)", "Haematocrit", "Hematocrit", "Hématocrite", "Hematocrite"],
+      "synonyms": ["Hct", "HCT", "Ht"],
+      "dimension": "percentage",
+      "accepted_units": ["%", "L/L"],
+      "target_unit": "%",
+      "min_possible": 0.0,
+      "max_possible": 100.0
+    },
+    {
+      "field_id": "mcv",
+      "labels": ["Mean Cell Volume", "Mean Cell Volume (MCV)", "Volume globulaire moyen"],
+      "synonyms": ["MCV", "VGM"],
+      "dimension": "volume",
+      "accepted_units": ["fl", "fL"],
+      "target_unit": "fl",
+      "min_possible": 20.0,
+      "max_possible": 200.0
+    },
+    {
+      "field_id": "mch",
+      "labels": ["Mean Cell Haemoglobin", "Mean Cell Haemoglobin (MCH)", "Mean Cell Hemoglobin", "Teneur corpusculaire moyenne en hémoglobine"],
+      "synonyms": ["MCH", "TCMH"],
+      "dimension": "mass",
+      "accepted_units": ["pg"],
+      "target_unit": "pg",
+      "min_possible": 5.0,
+      "max_possible": 80.0
+    },
+    {
+      "field_id": "mchc",
+      "labels": ["Mean Cell Haemoglobin Concentration", "Concentration corpusculaire moyenne en hémoglobine"],
+      "synonyms": ["MCHC", "CCMH"],
+      "dimension": "mass_concentration",
+      "accepted_units": ["g/dL", "g/L"],
+      "target_unit": "g/L",
+      "min_possible": 100.0,
+      "max_possible": 500.0
+    },
+    {
+      "field_id": "rdw",
+      "labels": ["Red Cell Distribution", "Red Cell Distribution Width (RDW)", "Indice de distribution des globules rouges"],
+      "synonyms": ["RDW", "IDR"],
+      "dimension": "percentage",
+      "accepted_units": ["%"],
+      "target_unit": "%",
+      "min_possible": 0.0,
+      "max_possible": 100.0
+    },
+    {
+      "field_id": "platelets",
+      "labels": ["Platelets (Plt)", "Platelets (Ph)", "Platelets", "Plaquettes", "Thrombocytes"],
+      "synonyms": ["Plt", "PLT", "PLQ"],
+      "dimension": "cell_count",
+      "accepted_units": ["10*9/L", "10^9/L", "G/L", "K/µL", "/mm3"],
+      "target_unit": "10*9/L",
+      "min_possible": 0.0,
+      "max_possible": 3000.0
+    },
+    {
+      "field_id": "neutrophils",
+      "labels": ["Neutrophils", "Neutrophiles", "Polynucléaires neutrophiles"],
+      "synonyms": ["PNN", "NEUT"],
+      "dimension": "cell_count",
+      "accepted_units": ["10*9/L", "10^9/L", "G/L", "%"],
+      "target_unit": "10*9/L",
+      "min_possible": 0.0,
+      "max_possible": 200.0
+    },
+    {
+      "field_id": "lymphocytes",
+      "labels": ["Lymphocytes"],
+      "synonyms": ["LYMPH", "LYM"],
+      "dimension": "cell_count",
+      "accepted_units": ["10*9/L", "10^9/L", "G/L", "%"],
+      "target_unit": "10*9/L",
+      "min_possible": 0.0,
+      "max_possible": 200.0
+    },
+    {
+      "field_id": "monocytes",
+      "labels": ["Monocytes"],
+      "synonyms": ["MONO"],
+      "dimension": "cell_count",
+      "accepted_units": ["10*9/L", "10^9/L", "G/L", "%"],
+      "target_unit": "10*9/L",
+      "min_possible": 0.0,
+      "max_possible": 100.0
+    },
+    {
+      "field_id": "eosinophils",
+      "labels": ["Eosinophils", "Éosinophiles", "Eosinophiles", "Polynucléaires éosinophiles"],
+      "synonyms": ["PNE", "EOS"],
+      "dimension": "cell_count",
+      "accepted_units": ["10*9/L", "10^9/L", "G/L", "%"],
+      "target_unit": "10*9/L",
+      "min_possible": 0.0,
+      "max_possible": 100.0
+    },
+    {
+      "field_id": "basophils",
+      "labels": ["Basophils", "Basophiles", "Polynucléaires basophiles"],
+      "synonyms": ["PNB", "BASO"],
+      "dimension": "cell_count",
+      "accepted_units": ["10*9/L", "10^9/L", "G/L", "%"],
+      "target_unit": "10*9/L",
+      "min_possible": 0.0,
+      "max_possible": 100.0
+    },
+    {
       "field_id": "fever_reported",
-      "labels": [
-        "Fièvre signalée",
-        "Fievre signalee",
-        "Fievre signalée"
-      ],
-      "synonyms": [
-        "Fièvre"
-      ],
+      "labels": ["Fièvre signalée", "Fievre signalee", "Fievre signalée", "Fever reported"],
+      "synonyms": ["Fièvre", "Fever"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "known_allergy",
-      "labels": [
-        "Allergie connue"
-      ],
-      "synonyms": [
-        "Allergie"
-      ],
+      "labels": ["Allergie connue", "Known allergy"],
+      "synonyms": ["Allergie", "Allergy"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "ongoing_treatment",
-      "labels": [
-        "Traitement en cours"
-      ],
-      "synonyms": [
-        "Traitement"
-      ],
+      "labels": ["Traitement en cours", "Ongoing treatment"],
+      "synonyms": ["Traitement", "Treatment"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "fasting",
-      "labels": [
-        "À jeun",
-        "A jeun"
-      ],
-      "synonyms": [
-        "Jeûne",
-        "Ajeun",
-        "Àjeun"
-      ],
+      "labels": ["À jeun", "A jeun", "Fasting"],
+      "synonyms": ["Jeûne", "Ajeun", "Àjeun"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "anticoagulant",
-      "labels": [
-        "Anticoagulant"
-      ],
-      "synonyms": [],
+      "labels": ["Anticoagulant"],
+      "synonyms": ["Traitement anticoagulant"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "sample_compliant",
-      "labels": [
-        "Prélèvement conforme",
-        "Prelevement conforme",
-        "Prélevement conforme"
-      ],
-      "synonyms": [],
+      "labels": ["Prélèvement conforme", "Prelevement conforme", "Prélevement conforme", "Sample compliant"],
+      "synonyms": ["Échantillon conforme"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "at_rest",
-      "labels": [
-        "Au repos"
-      ],
-      "synonyms": [
-        "Repos"
-      ],
+      "labels": ["Au repos", "At rest"],
+      "synonyms": ["Repos", "Rest"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "shortness_of_breath",
-      "labels": [
-        "Essoufflement"
-      ],
-      "synonyms": [
-        "Dyspnée"
-      ],
+      "labels": ["Essoufflement", "Shortness of breath"],
+      "synonyms": ["Dyspnée", "Dyspnea"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "chest_pain",
-      "labels": [
-        "Douleur thoracique"
-      ],
-      "synonyms": [],
+      "labels": ["Douleur thoracique", "Chest pain"],
+      "synonyms": ["Douleur poitrine"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "open_wound",
-      "labels": [
-        "Plaie ouverte"
-      ],
-      "synonyms": [],
+      "labels": ["Plaie ouverte", "Open wound"],
+      "synonyms": ["Plaie"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "reduced_mobility",
-      "labels": [
-        "Mobilité réduite",
-        "Mobilite reduite"
-      ],
-      "synonyms": [],
+      "labels": ["Mobilité réduite", "Mobilite reduite", "Reduced mobility"],
+      "synonyms": ["Impotence fonctionnelle"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "imaging_requested",
-      "labels": [
-        "Imagerie demandée",
-        "Imagerie demandee"
-      ],
-      "synonyms": [],
+      "labels": ["Imagerie demandée", "Imagerie demandee", "Imaging requested"],
+      "synonyms": ["Radio demandée", "Scanner demandé"],
       "dimension": "boolean",
       "accepted_units": []
     },
     {
       "field_id": "active_bleeding",
-      "labels": [
-        "Saignement actif"
-      ],
-      "synonyms": [],
+      "labels": ["Saignement actif", "Active bleeding"],
+      "synonyms": ["Hémorragie active", "Saignement"],
       "dimension": "boolean",
       "accepted_units": []
     }
   ],
   "units": [
-    {
-      "symbol": "C",
-      "dimension": "temperature"
-    },
-    {
-      "symbol": "°C",
-      "dimension": "temperature"
-    },
-    {
-      "symbol": "F",
-      "dimension": "temperature"
-    },
-    {
-      "symbol": "°F",
-      "dimension": "temperature"
-    },
-    {
-      "symbol": "kg",
-      "dimension": "mass"
-    },
-    {
-      "symbol": "g",
-      "dimension": "mass"
-    },
-    {
-      "symbol": "cm",
-      "dimension": "length"
-    },
-    {
-      "symbol": "m",
-      "dimension": "length"
-    },
-    {
-      "symbol": "bpm",
-      "dimension": "frequency"
-    },
-    {
-      "symbol": "g/L",
-      "dimension": "mass_concentration"
-    },
-    {
-      "symbol": "mg/dL",
-      "dimension": "mass_concentration"
-    },
-    {
-      "symbol": "g/dL",
-      "dimension": "mass_concentration"
-    },
-    {
-      "symbol": "mg/L",
-      "dimension": "mass_concentration"
-    },
-    {
-      "symbol": "mmHg",
-      "dimension": "pressure"
-    },
-    {
-      "symbol": "%",
-      "dimension": "percentage"
-    },
-    {
-      "symbol": "pts",
-      "dimension": "score"
-    },
-    {
-      "symbol": "/10",
-      "dimension": "score"
-    }
+    {"symbol": "C", "dimension": "temperature"},
+    {"symbol": "°C", "dimension": "temperature"},
+    {"symbol": "F", "dimension": "temperature"},
+    {"symbol": "°F", "dimension": "temperature"},
+    {"symbol": "K", "dimension": "temperature"},
+
+    {"symbol": "kg", "dimension": "mass"},
+    {"symbol": "g", "dimension": "mass"},
+    {"symbol": "mg", "dimension": "mass"},
+    {"symbol": "µg", "dimension": "mass"},
+    {"symbol": "ug", "dimension": "mass"},
+    {"symbol": "pg", "dimension": "mass"},
+    {"symbol": "lb", "dimension": "mass"},
+
+    {"symbol": "m", "dimension": "length"},
+    {"symbol": "cm", "dimension": "length"},
+    {"symbol": "mm", "dimension": "length"},
+
+    {"symbol": "L", "dimension": "volume"},
+    {"symbol": "dL", "dimension": "volume"},
+    {"symbol": "mL", "dimension": "volume"},
+    {"symbol": "µL", "dimension": "volume"},
+    {"symbol": "uL", "dimension": "volume"},
+    {"symbol": "fl", "dimension": "volume"},
+    {"symbol": "fL", "dimension": "volume"},
+
+    {"symbol": "g/L", "dimension": "mass_concentration"},
+    {"symbol": "g/dL", "dimension": "mass_concentration"},
+    {"symbol": "mg/L", "dimension": "mass_concentration"},
+    {"symbol": "mg/dL", "dimension": "mass_concentration"},
+    {"symbol": "µg/L", "dimension": "mass_concentration"},
+    {"symbol": "ug/L", "dimension": "mass_concentration"},
+    {"symbol": "µg/mL", "dimension": "mass_concentration"},
+    {"symbol": "ug/mL", "dimension": "mass_concentration"},
+    {"symbol": "ng/mL", "dimension": "mass_concentration"},
+
+    {"symbol": "mol/L", "dimension": "molar_concentration"},
+    {"symbol": "mmol/L", "dimension": "molar_concentration"},
+    {"symbol": "µmol/L", "dimension": "molar_concentration"},
+    {"symbol": "umol/L", "dimension": "molar_concentration"},
+
+    {"symbol": "10*9/L", "dimension": "cell_count"},
+    {"symbol": "10^9/L", "dimension": "cell_count"},
+    {"symbol": "G/L", "dimension": "cell_count"},
+    {"symbol": "K/µL", "dimension": "cell_count"},
+    {"symbol": "10*12/L", "dimension": "cell_count"},
+    {"symbol": "10^12/L", "dimension": "cell_count"},
+    {"symbol": "T/L", "dimension": "cell_count"},
+    {"symbol": "M/µL", "dimension": "cell_count"},
+    {"symbol": "/mm3", "dimension": "cell_count"},
+    {"symbol": "/µL", "dimension": "cell_count"},
+    {"symbol": "/uL", "dimension": "cell_count"},
+
+    {"symbol": "mmHg", "dimension": "pressure"},
+    {"symbol": "cmHg", "dimension": "pressure"},
+    {"symbol": "kPa", "dimension": "pressure"},
+
+    {"symbol": "bpm", "dimension": "frequency"},
+    {"symbol": "/min", "dimension": "frequency"},
+    {"symbol": "batt/min", "dimension": "frequency"},
+
+    {"symbol": "%", "dimension": "percentage"},
+    {"symbol": "L/L", "dimension": "ratio"},
+
+    {"symbol": "pts", "dimension": "score"},
+    {"symbol": "/10", "dimension": "score"},
+
+    {"symbol": "U/L", "dimension": "enzyme_activity"},
+    {"symbol": "UI/L", "dimension": "enzyme_activity"},
+    {"symbol": "IU/L", "dimension": "enzyme_activity"}
   ],
   "conversions": [
-    {
-      "from": "°C",
-      "to": "C",
-      "factor": 1.0,
-      "offset": 0.0
-    },
-    {
-      "from": "F",
-      "to": "C",
-      "factor": 0.5555555556,
-      "offset": -17.7777777778
-    },
-    {
-      "from": "°F",
-      "to": "C",
-      "factor": 0.5555555556,
-      "offset": -17.7777777778
-    },
-    {
-      "from": "g",
-      "to": "kg",
-      "factor": 0.001,
-      "offset": 0.0
-    },
-    {
-      "from": "m",
-      "to": "cm",
-      "factor": 100.0,
-      "offset": 0.0
-    },
-    {
-      "from": "mg/dL",
-      "to": "g/L",
-      "factor": 0.01,
-      "offset": 0.0
-    },
-    {
-      "from": "g/dL",
-      "to": "g/L",
-      "factor": 10.0,
-      "offset": 0.0
-    },
-    {
-      "from": "mg/L",
-      "to": "g/L",
-      "factor": 0.001,
-      "offset": 0.0
-    },
-    {
-      "from": "/10",
-      "to": "pts",
-      "factor": 1.0,
-      "offset": 0.0
-    }
+    {"from": "°C", "to": "C", "factor": 1.0, "offset": 0.0},
+    {"from": "F", "to": "C", "factor": 0.5555555556, "offset": -17.7777777778},
+    {"from": "°F", "to": "C", "factor": 0.5555555556, "offset": -17.7777777778},
+    {"from": "K", "to": "C", "factor": 1.0, "offset": -273.15},
+
+    {"from": "g", "to": "kg", "factor": 0.001, "offset": 0.0},
+    {"from": "mg", "to": "g", "factor": 0.001, "offset": 0.0},
+    {"from": "lb", "to": "kg", "factor": 0.45359237, "offset": 0.0},
+
+    {"from": "m", "to": "cm", "factor": 100.0, "offset": 0.0},
+    {"from": "mm", "to": "cm", "factor": 0.1, "offset": 0.0},
+
+    {"from": "fL", "to": "fl", "factor": 1.0, "offset": 0.0},
+
+    {"from": "mg/dL", "to": "g/L", "factor": 0.01, "offset": 0.0},
+    {"from": "g/dL", "to": "g/L", "factor": 10.0, "offset": 0.0},
+    {"from": "mg/L", "to": "g/L", "factor": 0.001, "offset": 0.0},
+    {"from": "µg/mL", "to": "g/L", "factor": 0.001, "offset": 0.0},
+    {"from": "ug/mL", "to": "g/L", "factor": 0.001, "offset": 0.0},
+    {"from": "µg/L", "to": "g/L", "factor": 0.000001, "offset": 0.0},
+    {"from": "ug/L", "to": "g/L", "factor": 0.000001, "offset": 0.0},
+    {"from": "ng/mL", "to": "g/L", "factor": 0.000001, "offset": 0.0},
+
+    {"from": "mol/L", "to": "mmol/L", "factor": 1000.0, "offset": 0.0},
+    {"from": "µmol/L", "to": "mmol/L", "factor": 0.001, "offset": 0.0},
+    {"from": "umol/L", "to": "mmol/L", "factor": 0.001, "offset": 0.0},
+
+    {"from": "10^9/L", "to": "10*9/L", "factor": 1.0, "offset": 0.0},
+    {"from": "G/L", "to": "10*9/L", "factor": 1.0, "offset": 0.0},
+    {"from": "K/µL", "to": "10*9/L", "factor": 1.0, "offset": 0.0},
+    {"from": "10^12/L", "to": "10*12/L", "factor": 1.0, "offset": 0.0},
+    {"from": "T/L", "to": "10*12/L", "factor": 1.0, "offset": 0.0},
+    {"from": "M/µL", "to": "10*12/L", "factor": 1.0, "offset": 0.0},
+
+    {"from": "cmHg", "to": "mmHg", "factor": 10.0, "offset": 0.0},
+    {"from": "kPa", "to": "mmHg", "factor": 7.500617, "offset": 0.0},
+
+    {"from": "/min", "to": "bpm", "factor": 1.0, "offset": 0.0},
+    {"from": "batt/min", "to": "bpm", "factor": 1.0, "offset": 0.0},
+
+    {"from": "/10", "to": "pts", "factor": 1.0, "offset": 0.0}
   ],
   "profiles": [
     {
       "profile_id": "bilan_general",
-      "required_fields": [
-        "temperature",
-        "weight",
-        "height",
-        "heart_rate"
-      ],
-      "optional_fields": [
-        "fever_reported",
-        "known_allergy",
-        "ongoing_treatment"
-      ]
+      "required_fields": ["temperature", "weight", "height", "heart_rate"],
+      "optional_fields": ["fever_reported", "known_allergy", "ongoing_treatment"]
     },
     {
       "profile_id": "bilan_sanguin",
-      "required_fields": [
-        "glucose",
-        "hemoglobin",
-        "cholesterol"
-      ],
-      "optional_fields": [
-        "creatinine",
-        "fasting",
-        "anticoagulant",
-        "sample_compliant"
-      ]
+      "required_fields": ["glucose", "hemoglobin", "cholesterol"],
+      "optional_fields": ["creatinine", "urea", "crp", "sodium", "potassium", "fasting", "anticoagulant", "sample_compliant"]
     },
     {
       "profile_id": "bilan_cardio",
-      "required_fields": [
-        "systolic_bp",
-        "diastolic_bp",
-        "heart_rate",
-        "spo2"
-      ],
-      "optional_fields": [
-        "at_rest",
-        "shortness_of_breath",
-        "chest_pain"
-      ]
+      "required_fields": ["systolic_bp", "diastolic_bp", "heart_rate", "spo2"],
+      "optional_fields": ["at_rest", "shortness_of_breath", "chest_pain"]
     },
     {
       "profile_id": "fiche_traumatisme",
-      "required_fields": [
-        "temperature",
-        "heart_rate",
-        "spo2",
-        "pain_score"
-      ],
-      "optional_fields": [
-        "open_wound",
-        "reduced_mobility",
-        "imaging_requested",
-        "active_bleeding"
-      ]
+      "required_fields": ["temperature", "heart_rate", "spo2", "pain_score"],
+      "optional_fields": ["open_wound", "reduced_mobility", "imaging_requested", "active_bleeding"]
+    },
+    {
+      "profile_id": "bilan_hematologie",
+      "required_fields": ["hemoglobin", "wbc", "rbc", "hematocrit", "platelets"],
+      "optional_fields": ["mcv", "mch", "mchc", "rdw", "neutrophils", "lymphocytes", "monocytes", "eosinophils", "basophils"]
     }
   ],
   "rules": [
