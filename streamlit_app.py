@@ -28,6 +28,7 @@ import extraction
 import normalization
 import pipeline
 import reporting
+import storage
 import validation
 from common import (
     A_VERIFIER,
@@ -349,6 +350,31 @@ def _injecter_css(mode_theme: str = "Auto", wide_mode: bool = True) -> None:
             font-size: 0.8rem;
             font-weight: 700;
         }}
+        .zoom-frame {{
+            background-color: var(--secondary-background-color);
+            border: 1px solid rgba(128, 128, 128, 0.3);
+            border-radius: 8px;
+            height: clamp(340px, 60vh, 650px);
+            overflow: auto;
+            padding: 8px;
+            text-align: center;
+        }}
+        .field-err-banner {{
+            background: rgba(207, 34, 46, 0.12);
+            border-left: 4px solid #cf222e;
+            border-radius: 4px;
+            padding: 0.2rem 0.55rem;
+            margin-bottom: 0.2rem;
+            color: #cf222e;
+            font-size: 0.78rem;
+            font-weight: 600;
+        }}
+        .field-ok-label {{
+            font-size: 0.78rem;
+            font-weight: 600;
+            opacity: 0.85;
+            margin-bottom: 0.15rem;
+        }}
         </style>
         """,
         unsafe_allow_html=True,
@@ -599,16 +625,10 @@ def _onglet_scanner(config: dict) -> None:
         default_prov = (config.get("ocr") or {}).get("provider", "tesseract")
         idx_prov = providers.index(default_prov) if default_prov in providers else 0
 
-        c1, c2, c3 = st.columns([1.3, 1.15, 0.95])
+        c1, c2 = st.columns([1.8, 1.0])
         with c1:
             provider = st.selectbox("Moteur OCR", options=providers, index=idx_prov, label_visibility="collapsed")
         with c2:
-            sauvegarder = st.toggle(
-                "Sauvegarder rapport",
-                value=False,
-                help="Enregistre le rapport dans outputs/ (fonction existante du projet).",
-            )
-        with c3:
             lancer_scan = st.button("Scanner", icon=":material/document_scanner:", type="primary", width="stretch")
 
         if lancer_scan:
@@ -619,8 +639,12 @@ def _onglet_scanner(config: dict) -> None:
 
             t0 = time.monotonic()
             res = None
-            analysis = None
+            img_bytes_scan = None
+            img_name_scan = None
+            img_path_scan = None
+
             if selected_path is not None:
+                img_path_scan = selected_path
                 analysis = pipeline.analyze_images(
                     [selected_path],
                     config,
@@ -629,11 +653,13 @@ def _onglet_scanner(config: dict) -> None:
                 )
                 res = (analysis.get("results") or [None])[0]
             elif uploaded_file is not None:
+                img_bytes_scan = uploaded_file.getvalue()
+                img_name_scan = uploaded_file.name
                 with tempfile.TemporaryDirectory() as tmp_dir:
                     ext = os.path.splitext(uploaded_file.name)[1].lower() or ".jpg"
                     img_p = os.path.join(tmp_dir, f"{os.path.splitext(uploaded_file.name)[0]}{ext}")
                     with open(img_p, "wb") as f:
-                        f.write(uploaded_file.getvalue())
+                        f.write(img_bytes_scan)
                     analysis = pipeline.analyze_images(
                         [{"image_path": img_p, "image_name": uploaded_file.name}],
                         config,
@@ -667,8 +693,6 @@ def _onglet_scanner(config: dict) -> None:
                                 )
                                 res["profile_id"] = profil_choisi or res.get("profile_id")
                                 res = validation.validate_case(res, rules)
-                                analysis["results"][0] = res
-                                analysis["summary"] = pipeline.build_summary(analysis["results"])
             else:
                 scanner_slot.markdown(
                     _rendre_cadre_scanner(img_data_uri, scanning=False, legende=legende_doc),
@@ -686,21 +710,19 @@ def _onglet_scanner(config: dict) -> None:
                 unsafe_allow_html=True,
             )
 
-            saved_path = None
-            if sauvegarder and res is not None:
-                outputs_dir = common.resolve_path(config, "outputs_dir")
-                rapports_dir = os.path.join(outputs_dir, "rapports")
-                os.makedirs(rapports_dir, exist_ok=True)
-                cid_out = res.get("case_id") or "CASE_SCAN"
-                saved_path = os.path.join(rapports_dir, f"{cid_out}.txt")
-                with open(saved_path, "w", encoding="utf-8") as f:
-                    f.write(reporting.build_case_report(res))
-
+            # Aucune sauvegarde automatique : l'utilisateur choisira ensuite de sauvegarder ou non
             st.session_state["last_scan_result"] = res
-            st.session_state["last_scan_saved"] = saved_path
+            st.session_state["last_scan_meta"] = {
+                "image_path": img_path_scan,
+                "image_bytes": img_bytes_scan,
+                "image_filename": img_name_scan,
+                "profile_id": profil_choisi or (res.get("profile_id") if res else ""),
+            }
+            st.session_state["last_scan_saved"] = None
 
         res = st.session_state.get("last_scan_result")
-        saved_path = st.session_state.get("last_scan_saved")
+        saved_entry = st.session_state.get("last_scan_saved")
+        scan_meta = st.session_state.get("last_scan_meta") or {}
 
         st.markdown('<div class="panel-head">Erreurs et anomalies détectées</div>', unsafe_allow_html=True)
         if res is None:
@@ -725,15 +747,41 @@ def _onglet_scanner(config: dict) -> None:
             cid_res = res.get("case_id") or ""
             statut = res.get("status") or ""
             tr = res.get("text_result") or {}
-            info_meta = f"Dossier `{cid_res}` | Source `{tr.get('source', 'unknown')}`"
-            if saved_path:
-                info_meta += f" | Sauvegardé : `{os.path.basename(saved_path)}`"
 
-            st.markdown(
-                f"{_html_statut(statut)} &nbsp; "
-                f"<span style='font-size:0.82rem;opacity:0.75;'>{info_meta}</span>",
-                unsafe_allow_html=True,
-            )
+            res_col1, res_col2 = st.columns([1.7, 1.1])
+            with res_col1:
+                info_meta = f"Dossier `{cid_res}` | Source `{tr.get('source', 'unknown')}`"
+                st.markdown(
+                    f"{_html_statut(statut)} &nbsp; "
+                    f"<span style='font-size:0.82rem;opacity:0.75;'>{info_meta}</span>",
+                    unsafe_allow_html=True,
+                )
+            with res_col2:
+                if saved_entry is None:
+                    dest_label = "Vérifiés" if statut == COHERENT_SELON_REGLES else "À vérifier"
+                    if st.button(
+                        f"Sauvegarder ({dest_label})",
+                        icon=":material/save:",
+                        type="primary",
+                        width="stretch",
+                        key="btn_save_after_scan",
+                    ):
+                        saved_entry = storage.save_complete_case(
+                            res,
+                            config=config,
+                            image_path=scan_meta.get("image_path"),
+                            image_bytes=scan_meta.get("image_bytes"),
+                            image_filename=scan_meta.get("image_filename"),
+                            profile_id=scan_meta.get("profile_id"),
+                        )
+                        st.session_state["last_scan_saved"] = saved_entry
+                        st.rerun()
+                else:
+                    dest = "Vérifiés" if saved_entry.get("bucket") == storage.BUCKET_VERIFIES else "À vérifier"
+                    st.markdown(
+                        f'<div class="ok-row">Sauvegardé dans « {dest} » (`{saved_entry.get("save_id")}`)</div>',
+                        unsafe_allow_html=True,
+                    )
 
             convertis = [n for n in (res.get("normalized_fields") or []) if n.get("status") == "converted"]
             if convertis:
@@ -1046,6 +1094,380 @@ def _onglet_config(config: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Onglet 2 : Vérification (À vérifier) — Tableau cliquable, Zoom, Inputs en rouge
+# ---------------------------------------------------------------------------
+
+
+def _initialiser_brouillon_champs(paquet: dict, config: dict) -> list[dict]:
+    """Prépare la liste éditable des champs : champs extraits + champs obligatoires manquants."""
+    champs_init: list[dict] = []
+    presents: set[str] = set()
+
+    for ch in paquet.get("extracted_fields") or []:
+        fid = ch.get("field_id") or ""
+        if fid:
+            presents.add(fid)
+        champs_init.append(
+            {
+                "label": ch.get("label") or fid or "Champ",
+                "field_id": fid,
+                "value": str(ch.get("value")) if ch.get("value") is not None else "",
+                "unit": str(ch.get("unit") or ""),
+                "source": ch.get("source") or "",
+            }
+        )
+
+    # Ajouter automatiquement des lignes vides pour les champs obligatoires manquants
+    profil = (paquet.get("profile_id") or "").strip()
+    champs_cfg_map = {f.get("field_id"): f for f in (config.get("fields") or []) if isinstance(f, dict)}
+    for p in config.get("profiles") or []:
+        if isinstance(p, dict) and p.get("profile_id") == profil:
+            for req_fid in p.get("required_fields") or []:
+                if req_fid not in presents:
+                    fdef = champs_cfg_map.get(req_fid) or {}
+                    label_def = (fdef.get("labels") or [req_fid])[0]
+                    unite_def = fdef.get("target_unit") or ((fdef.get("accepted_units") or [""])[0])
+                    champs_init.append(
+                        {
+                            "label": label_def,
+                            "field_id": req_fid,
+                            "value": "",
+                            "unit": unite_def,
+                            "source": "",
+                        }
+                    )
+            break
+
+    return champs_init
+
+
+def _onglet_verification(config: dict) -> None:
+    a_verifier = storage.list_saved_cases(config, bucket=storage.BUCKET_A_VERIFIER)
+    active_id = st.session_state.get("verif_selected_id")
+
+    # Si l'élément sélectionné a été supprimé ou déplacé, revenir au tableau
+    if active_id and not any(s.get("save_id") == active_id for s in a_verifier):
+        st.session_state.pop("verif_selected_id", None)
+        active_id = None
+
+    # Vue 1 : Tableau des éléments à vérifier (clic sur une ligne pour entrer)
+    if not active_id:
+        st.markdown('<div class="panel-head">Dossiers à vérifier — cliquez sur une ligne pour ouvrir</div>', unsafe_allow_html=True)
+        if not a_verifier:
+            st.markdown('<div class="ok-row">Aucun dossier en attente de vérification.</div>', unsafe_allow_html=True)
+            return
+
+        df_av = pd.DataFrame(
+            [
+                {
+                    "Dossier": s.get("case_id"),
+                    "Date d'ajout": s.get("added_at") or s.get("saved_at") or "",
+                    "Profil": s.get("profile_id") or "auto",
+                    "Statut": s.get("status"),
+                    "Erreurs": s.get("nb_issues", 0),
+                    "Source": s.get("ocr_source") or "",
+                }
+                for s in a_verifier
+            ]
+        )
+        selection = st.dataframe(
+            df_av,
+            width="stretch",
+            hide_index=True,
+            on_select="rerun",
+            selection_mode="single-row",
+            height=340,
+            key="table_a_verifier",
+        )
+        lignes_sel = selection.selection.rows if selection and selection.selection else []
+        if lignes_sel:
+            st.session_state["verif_selected_id"] = a_verifier[lignes_sel[0]]["save_id"]
+            st.rerun()
+        return
+
+    # Vue 2 : Détail d'un élément à vérifier (Gauche: Image + Zoom | Droite: Inputs en rouge + Vérifier -> Sauvegarder)
+    paquet = storage.load_saved_case(active_id, config)
+    if not paquet:
+        st.session_state.pop("verif_selected_id", None)
+        st.rerun()
+        return
+
+    bar1, bar2, bar3 = st.columns([0.9, 2.2, 0.9])
+    with bar1:
+        if st.button("Retour au tableau", icon=":material/arrow_back:", width="stretch"):
+            st.session_state.pop("verif_selected_id", None)
+            st.session_state.pop(f"verif_preview_{active_id}", None)
+            st.rerun()
+    with bar2:
+        st.caption(
+            f"Dossier : **`{paquet.get('case_id')}`** | Ajouté le `{paquet.get('added_at')}` | "
+            f"Profil : `{paquet.get('profile_id') or 'auto'}`"
+        )
+    with bar3:
+        if st.button("Supprimer", icon=":material/delete:", width="stretch", key=f"del_verif_{active_id}"):
+            storage.delete_saved_case(active_id, config)
+            st.session_state.pop("verif_selected_id", None)
+            st.rerun()
+
+    draft_key = f"verif_draft_{active_id}"
+    preview_key = f"verif_preview_{active_id}"
+    if draft_key not in st.session_state:
+        st.session_state[draft_key] = _initialiser_brouillon_champs(paquet, config)
+    if preview_key not in st.session_state:
+        st.session_state[preview_key] = storage.preview_verification(paquet, st.session_state[draft_key], config)
+
+    preview = st.session_state[preview_key]
+    issues = preview.get("issues") or []
+
+    # Associer les erreurs par field_id pour colorer les champs en rouge
+    erreurs_par_fid: dict[str, list[str]] = {}
+    erreurs_generales: list[str] = []
+    for pb in issues:
+        fid_pb = pb.get("field_id")
+        msg_pb = f"[{pb.get('code')}] {pb.get('message')}"
+        if fid_pb:
+            erreurs_par_fid.setdefault(fid_pb, []).append(msg_pb)
+        else:
+            erreurs_generales.append(msg_pb)
+
+    col_g, col_d = st.columns([1.0, 1.4], gap="large")
+
+    # Côté gauche : Image + Zoom
+    with col_g:
+        zoom_pct = st.slider("Zoom sur l'image (%)", min_value=100, max_value=250, value=100, step=25, key=f"zoom_{active_id}")
+        dossier_abs = storage.get_save_folder(active_id, config) or ""
+        img_name = paquet.get("image_file")
+        img_uri = _image_vers_base64(os.path.join(dossier_abs, img_name)) if img_name else None
+        if img_uri:
+            st.markdown(
+                f'<div class="zoom-frame">'
+                f'<img src="{img_uri}" style="width:{zoom_pct}%; max-width:none; border-radius:4px;" />'
+                f"</div>",
+                unsafe_allow_html=True,
+            )
+        else:
+            st.info("Aucune image associée à ce dossier.")
+
+    # Côté droit : Inputs éditables (champs en erreur mis en rouge) + Ajouter un champ + Vérifier -> Sauvegarder
+    with col_d:
+        st.markdown('<div class="panel-head">Champs extraits et obligatoires (modifiables)</div>', unsafe_allow_html=True)
+
+        for err_g in erreurs_generales:
+            st.markdown(f'<div class="err-row">{err_g}</div>', unsafe_allow_html=True)
+
+        draft = st.session_state[draft_key]
+        nouveaux_champs: list[dict] = []
+
+        for idx, ch in enumerate(draft):
+            fid = ch.get("field_id") or ""
+            label = ch.get("label") or fid or f"Champ {idx + 1}"
+            errs_champ = erreurs_par_fid.get(fid, [])
+
+            if errs_champ:
+                st.markdown(
+                    f'<div class="field-err-banner">{label} (`{fid}`) — {" | ".join(errs_champ)}</div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                st.markdown(
+                    f'<div class="field-ok-label">{label} {f"({fid})" if fid else ""}</div>',
+                    unsafe_allow_html=True,
+                )
+
+            ic1, ic2 = st.columns([1.4, 0.9])
+            with ic1:
+                v_new = st.text_input(
+                    f"Valeur {idx}",
+                    value=ch.get("value") or "",
+                    placeholder="Saisir la valeur...",
+                    label_visibility="collapsed",
+                    key=f"v_{active_id}_{idx}",
+                )
+            with ic2:
+                u_new = st.text_input(
+                    f"Unité {idx}",
+                    value=ch.get("unit") or "",
+                    placeholder="Unité",
+                    label_visibility="collapsed",
+                    key=f"u_{active_id}_{idx}",
+                )
+            nouveaux_champs.append(
+                {
+                    "label": label,
+                    "field_id": fid,
+                    "value": v_new,
+                    "unit": u_new,
+                    "source": ch.get("source") or "",
+                }
+            )
+
+        # Ajouter un nouveau champ manuellement
+        with st.expander("Ajouter un champ supplémentaire", expanded=False):
+            champs_cfg = config.get("fields") or []
+            fids_cfg = [f.get("field_id") for f in champs_cfg if isinstance(f, dict) and f.get("field_id")]
+            a1, a2, a3, a4 = st.columns([1.2, 0.9, 0.8, 0.8])
+            with a1:
+                add_fid = st.selectbox("Champ", options=fids_cfg, label_visibility="collapsed", key=f"add_fid_{active_id}")
+            with a2:
+                add_val = st.text_input("Valeur", placeholder="Valeur", label_visibility="collapsed", key=f"add_val_{active_id}")
+            with a3:
+                add_unit = st.text_input("Unité", placeholder="Unité", label_visibility="collapsed", key=f"add_unit_{active_id}")
+            with a4:
+                if st.button("Ajouter", icon=":material/add:", width="stretch", key=f"add_btn_{active_id}"):
+                    nouveaux_champs.append(
+                        {"label": add_fid, "field_id": add_fid, "value": add_val, "unit": add_unit, "source": ""}
+                    )
+                    st.session_state[draft_key] = nouveaux_champs
+                    st.rerun()
+
+        # Bouton Vérifier d'abord -> si OK, afficher Sauvegarder vers Vérifiés
+        act1, act2 = st.columns([1.0, 1.3])
+        with act1:
+            if st.button("Vérifier les règles", icon=":material/rule:", type="secondary", width="stretch", key=f"btn_check_{active_id}"):
+                st.session_state[draft_key] = nouveaux_champs
+                st.session_state[preview_key] = storage.preview_verification(paquet, nouveaux_champs, config)
+                st.rerun()
+
+        with act2:
+            if preview.get("is_valid"):
+                if st.button(
+                    "Sauvegarder vers Vérifiés",
+                    icon=":material/check_circle:",
+                    type="primary",
+                    width="stretch",
+                    key=f"btn_promote_{active_id}",
+                ):
+                    storage.promote_to_verified(active_id, nouveaux_champs, config)
+                    st.session_state.pop("verif_selected_id", None)
+                    st.session_state.pop(draft_key, None)
+                    st.session_state.pop(preview_key, None)
+                    st.rerun()
+            else:
+                st.markdown(
+                    f"{_html_statut(preview.get('status', A_VERIFIER))} "
+                    f"<span style='font-size:0.78rem;opacity:0.75;'>Corrigez les champs rouges puis cliquez sur Vérifier.</span>",
+                    unsafe_allow_html=True,
+                )
+
+
+# ---------------------------------------------------------------------------
+# Onglet 3 : Archives vérifiées (verifies/)
+# ---------------------------------------------------------------------------
+
+
+def _onglet_verifies(config: dict) -> None:
+    verifies = storage.list_saved_cases(config, bucket=storage.BUCKET_VERIFIES)
+    outputs_dir = common.resolve_path(config, "outputs_dir") if config else os.path.join(PROJECT_DIR, "outputs")
+    hist_csv = os.path.join(outputs_dir, "sauvegardes", "historique.csv")
+
+    h1, h2 = st.columns([2.2, 0.9])
+    with h1:
+        st.markdown(
+            f'<div class="panel-head">Dossiers vérifiés et conformes ({len(verifies)})</div>',
+            unsafe_allow_html=True,
+        )
+    with h2:
+        if os.path.isfile(hist_csv):
+            with open(hist_csv, "rb") as f:
+                st.download_button(
+                    "historique.csv",
+                    data=f.read(),
+                    file_name="historique.csv",
+                    mime="text/csv",
+                    icon=":material/download:",
+                    width="stretch",
+                )
+
+    if not verifies:
+        st.caption("Aucun dossier vérifié pour le moment.")
+        return
+
+    df_v = pd.DataFrame(
+        [
+            {
+                "Dossier": s.get("case_id"),
+                "Date d'ajout": s.get("added_at") or "",
+                "Profil": s.get("profile_id") or "auto",
+                "Statut": s.get("status"),
+                "Champs": s.get("nb_fields", 0),
+                "Corrections": s.get("nb_corrections", 0),
+            }
+            for s in verifies
+        ]
+    )
+    sel = st.dataframe(
+        df_v,
+        width="stretch",
+        hide_index=True,
+        on_select="rerun",
+        selection_mode="single-row",
+        height=200,
+        key="table_verifies",
+    )
+    rows_sel = sel.selection.rows if sel and sel.selection else [0]
+    save_id = verifies[rows_sel[0]]["save_id"]
+    paquet = storage.load_saved_case(save_id, config)
+    if not paquet:
+        return
+
+    vg, vd = st.columns([0.9, 1.5], gap="medium")
+    with vg:
+        dossier_abs = storage.get_save_folder(save_id, config) or ""
+        img_name = paquet.get("image_file")
+        img_uri = _image_vers_base64(os.path.join(dossier_abs, img_name)) if img_name else None
+        st.markdown(
+            _rendre_cadre_scanner(img_uri, scanning=False, legende=img_name or save_id),
+            unsafe_allow_html=True,
+        )
+        b1, b2 = st.columns(2)
+        with b1:
+            st.download_button(
+                "Archive .zip",
+                data=storage.build_save_zip_bytes(save_id, config),
+                file_name=f"{save_id}.zip",
+                mime="application/zip",
+                icon=":material/folder_zip:",
+                width="stretch",
+            )
+        with b2:
+            if st.button("Supprimer", icon=":material/delete:", width="stretch", key=f"del_v_{save_id}"):
+                storage.delete_saved_case(save_id, config)
+                st.rerun()
+
+    with vd:
+        st.markdown(
+            f"{_html_statut(paquet.get('status', ''))} &nbsp; "
+            f"<span style='font-size:0.8rem;opacity:0.75;'>Ajouté le `{paquet.get('added_at')}`</span>",
+            unsafe_allow_html=True,
+        )
+        extraits = paquet.get("extracted_fields") or []
+        normalises = paquet.get("normalized_fields") or []
+        if extraits:
+            st.dataframe(
+                [
+                    {
+                        "Libellé": ch.get("label") or "",
+                        "field_id": ch.get("field_id") or "—",
+                        "Valeur": f"{ch.get('value') or ''} {ch.get('unit') or ''}".strip() or "—",
+                        "Normalisé": (
+                            f"{normalises[i].get('normalized_value')} {normalises[i].get('normalized_unit') or ''}".strip()
+                            if i < len(normalises) and normalises[i].get("normalized_value") is not None
+                            else "—"
+                        ),
+                    }
+                    for i, ch in enumerate(extraits)
+                ],
+                width="stretch",
+                hide_index=True,
+                height=220,
+            )
+        hist_corr = paquet.get("corrections_history") or []
+        if hist_corr:
+            with st.expander(f"Historique des vérifications ({len(hist_corr)}) — valeurs d'origine préservées", expanded=False):
+                st.dataframe(hist_corr, width="stretch", hide_index=True)
+
+
+# ---------------------------------------------------------------------------
 # Point d'entrée principal
 # ---------------------------------------------------------------------------
 
@@ -1103,9 +1525,11 @@ def run_app() -> None:
         unsafe_allow_html=True,
     )
 
-    tab1, tab2, tab3, tab4 = st.tabs(
+    tab1, tab2, tab3, tab4, tab5, tab6 = st.tabs(
         [
             ":material/document_scanner: Scanner",
+            ":material/fact_check: Vérification",
+            ":material/verified: Vérifiés",
             ":material/dashboard: Lot complet",
             ":material/mail: E-mail HTML",
             ":material/tune: Configuration",
@@ -1115,10 +1539,14 @@ def run_app() -> None:
     with tab1:
         _onglet_scanner(config)
     with tab2:
-        _onglet_lot(config)
+        _onglet_verification(config)
     with tab3:
-        _onglet_email_html(config)
+        _onglet_verifies(config)
     with tab4:
+        _onglet_lot(config)
+    with tab5:
+        _onglet_email_html(config)
+    with tab6:
         _onglet_config(config)
 
 
