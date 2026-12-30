@@ -10,14 +10,21 @@ Endpoints principaux :
     POST /api/analyze   -> analyse multipart d'images (champ ``files``) ;
     GET  /api/health    -> test de disponibilité du serveur.
 
-Les images uploadées sont écrites dans un dossier temporaire supprimé à la fin
-de chaque requête : elles ne sont pas conservées sur le serveur.
+Un rapport PDF LaTeX (une page, gabarit ``doc.tex``) est généré automatiquement à
+partir des résultats OCR et renvoyé dans la réponse (``pdf_base64``) avec un bouton
+de téléchargement dédié dans l'interface.
+
+Les images uploadées et les fichiers temporaires LaTeX sont écrits dans des dossiers
+temporaires supprimés à la fin de chaque requête : ils ne sont pas conservés sur le
+serveur.
 
 « simulation pédagogique, sans usage diagnostique ».
 """
 
 from __future__ import annotations
 
+import base64
+import datetime
 import json
 import os
 import tempfile
@@ -29,6 +36,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import documents
+import pdf_report
 import pipeline
 import reporting
 from common import DISCLAIMER, PROJECT_DIR, load_config, load_dotenv_if_present
@@ -111,6 +119,7 @@ async def api_analyze(
     ocr_provider: str | None = Form(None),
     profile_id: str | None = Form(None),
     api_key: str | None = Form(None),
+    include_pdf: bool = Form(True),
 ) -> JSONResponse:
     """Analyse les images uploadées (multipart) avec le moteur OCR choisi.
 
@@ -123,10 +132,15 @@ async def api_analyze(
             ``bilan_cardio``, ``fiche_traumatisme``) ou vide pour auto-détection.
         api_key: Clé API facultative pour cet appel uniquement (sinon variable
             d'environnement correspondante). Jamais enregistrée sur disque.
+        include_pdf: Génère automatiquement le rapport PDF LaTeX à partir de
+            ``doc.tex`` (``True`` par défaut, ou selon ``pdf.enabled``).
 
     Returns:
         JSON contenant ``results`` (avec ``report_text`` par image), ``summary``,
-        ``summary_report``, ``csv_text`` et ``disclaimer``.
+        ``summary_report``, ``csv_text``, ``pdf_base64`` (PDF encodé en base64 ou
+        ``None``), ``pdf_info`` (métadonnées/avertissements du PDF) et ``disclaimer``.
+        Le PDF est compilé dans un dossier temporaire supprimé aussitôt après
+        lecture : aucun fichier PDF ni image uploadée n'est conservé sur disque.
     """
     config = _charger_config()
     uploads = [u for u in (list(files or []) + list(images or [])) if u is not None]
@@ -207,7 +221,44 @@ async def api_analyze(
         "summary": summary,
         "summary_report": reporting.build_summary_report(summary),
         "csv_text": reporting.results_to_csv_text(analyse.get("results") or []),
+        "pdf_base64": None,
+        "pdf_info": {
+            "generated": False,
+            "filename": None,
+            "pages": None,
+            "engine": None,
+            "warnings": [],
+            "errors": [],
+        },
     }
+
+    if include_pdf and (config.get("pdf") or {}).get("enabled", True):
+        nom_pdf = f"rapport_OCR_{datetime.datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf"
+        try:
+            with tempfile.TemporaryDirectory(prefix="ocr_pdf_") as dossier_pdf:
+                chemin_pdf = os.path.join(dossier_pdf, "rapport.pdf")
+                res_pdf = pdf_report.generer_pdf_rapport(
+                    {"results": analyse.get("results") or [], "summary": summary},
+                    chemin_pdf,
+                    config=config,
+                )
+                reponse["pdf_info"]["warnings"] = res_pdf.get("warnings") or []
+                reponse["pdf_info"]["errors"] = res_pdf.get("errors") or []
+                reponse["pdf_info"]["pages"] = res_pdf.get("pages")
+                reponse["pdf_info"]["engine"] = res_pdf.get("engine")
+                if res_pdf.get("success"):
+                    with open(chemin_pdf, "rb") as f_pdf:
+                        pdf_bytes = f_pdf.read()
+                    reponse["pdf_base64"] = base64.b64encode(pdf_bytes).decode("ascii")
+                    reponse["pdf_info"]["generated"] = True
+                    reponse["pdf_info"]["filename"] = nom_pdf
+            # Sortie du bloc ``with`` : dossier_pdf (et le .tex/.log intermédiaires)
+            # est entièrement supprimé du disque.
+        except Exception as exc:
+            reponse["pdf_info"]["errors"].append(
+                f"Erreur inattendue lors de la génération du PDF : {type(exc).__name__} : {exc}"
+            )
+
     return JSONResponse(content=json.loads(json.dumps(reponse, ensure_ascii=False)))
 
 
@@ -359,10 +410,12 @@ _HTML_PAGE = r"""<!DOCTYPE html>
       <p class="muted" style="margin-top:0;" id="resultsDisclaimer"></p>
       <div class="summary-pills" id="summaryPills"></div>
       <div class="dl-bar">
+        <button class="btn btn-sm" id="dlPdf" type="button">⬇ Rapport PDF (LaTeX)</button>
         <button class="btn btn-secondary btn-sm" id="dlGlobal" type="button">⬇ Rapport global (.txt)</button>
         <button class="btn btn-secondary btn-sm" id="dlJson" type="button">⬇ Résultats (.json)</button>
         <button class="btn btn-secondary btn-sm" id="dlCsv" type="button">⬇ Tableau (.csv)</button>
       </div>
+      <p class="muted" id="pdfStatus" style="margin:6px 0 10px;"></p>
       <div id="resultsList"></div>
     </div>
   </div>
@@ -527,6 +580,38 @@ function telecharger(nom, contenu, mime) {
   setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+function telechargerPdfBase64(nom, b64) {
+  const brut = atob(b64);
+  const octets = new Uint8Array(brut.length);
+  for (let i = 0; i < brut.length; i++) octets[i] = brut.charCodeAt(i);
+  const blob = new Blob([octets], { type: "application/pdf" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = nom || "rapport_OCR.pdf";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function majStatutPdf(data, telechargementAuto) {
+  const info = data.pdf_info || {};
+  const box = document.getElementById("pdfStatus");
+  if (data.pdf_base64) {
+    let msg = "Rapport PDF LaTeX généré automatiquement (" + esc(info.pages || 1) + " page(s)";
+    if (info.engine) msg += ", moteur : " + esc(info.engine);
+    msg += ")" + (telechargementAuto ? " — le téléchargement a été lancé." : " — prêt à être téléchargé.");
+    msg += " Bouton « Rapport PDF (LaTeX) » pour le retélécharger.";
+    let html = '<div>' + msg + '</div>';
+    if ((info.warnings || []).length) {
+      html += '<ul class="liste">' + info.warnings.map(w => '<li>' + esc(w) + '</li>').join("") + '</ul>';
+    }
+    box.innerHTML = html;
+  } else {
+    const errs = (info.errors || []).concat(info.warnings || []);
+    const detail = errs.length ? errs.join(" ; ") : "génération PDF désactivée.";
+    box.innerHTML = '<div class="alert-err">PDF LaTeX non disponible : ' + esc(detail) + '</div>';
+  }
+}
+
 document.getElementById("analyzeBtn").addEventListener("click", async () => {
   const errBox = document.getElementById("errorBox");
   errBox.innerHTML = "";
@@ -534,7 +619,7 @@ document.getElementById("analyzeBtn").addEventListener("click", async () => {
 
   const btn = document.getElementById("analyzeBtn");
   btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span>Analyse OCR en cours...';
+  btn.innerHTML = '<span class="spinner"></span>Analyse OCR et génération du rapport PDF...';
 
   const fd = new FormData();
   selectedFiles.forEach(f => fd.append("files", f, f.name));
@@ -641,9 +726,26 @@ function renderResults(data) {
       telecharger("rapport_" + res.case_id + ".txt", res.report_text, "text/plain;charset=utf-8");
     });
   });
+  majStatutPdf(data, false);
+  if (data.pdf_base64) {
+    const nomPdf = (data.pdf_info && data.pdf_info.filename) || "rapport_OCR.pdf";
+    setTimeout(() => {
+      telechargerPdfBase64(nomPdf, data.pdf_base64);
+      majStatutPdf(data, true);
+    }, 350);
+  }
   document.getElementById("resultsSection").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
+document.getElementById("dlPdf").addEventListener("click", () => {
+  if (!lastResult) return;
+  if (lastResult.pdf_base64) {
+    const nomPdf = (lastResult.pdf_info && lastResult.pdf_info.filename) || "rapport_OCR.pdf";
+    telechargerPdfBase64(nomPdf, lastResult.pdf_base64);
+  } else {
+    majStatutPdf(lastResult, false);
+  }
+});
 document.getElementById("dlGlobal").addEventListener("click", () => {
   if (lastResult) telecharger("rapport_global.txt", lastResult.summary_report, "text/plain;charset=utf-8");
 });

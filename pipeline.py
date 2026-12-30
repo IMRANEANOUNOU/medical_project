@@ -38,6 +38,7 @@ import re
 import documents
 import extraction
 import normalization
+import pdf_report
 import reporting
 import validation
 from common import (
@@ -371,12 +372,16 @@ def analyze_images(
 
 
 def save_results(analysis: dict, config: dict) -> dict:
-    """Écrit les rapports, exports CSV/JSON, graphiques et brouillon d'e-mail.
+    """Écrit les rapports, le PDF LaTeX, les exports CSV/JSON et les graphiques.
+
+    Génère automatiquement ``rapport.pdf`` à partir de ``doc.tex`` (sauf si
+    ``pdf.enabled`` vaut ``false``). Une panne LaTeX n'empêche jamais l'écriture
+    des autres formats (TXT, CSV, JSON, PNG, brouillon d'e-mail).
 
     Args:
         analysis: Dictionnaire renvoyé par :func:`analyze_images` (ou contenant
             au moins ``results`` et ``summary``).
-        config: Configuration du projet (clé ``paths.outputs_dir``).
+        config: Configuration du projet (clés ``paths.outputs_dir`` et ``pdf``).
 
     Returns:
         Un dictionnaire ``{"outputs_dir": str, "files": list[str]}`` listant les
@@ -434,5 +439,24 @@ def save_results(analysis: dict, config: dict) -> dict:
     draft = reporting.build_email_draft(summary, global_report_path)
     reporting.save_email_draft(draft, brouillon_path)
     fichiers.append(brouillon_path)
+
+    if (config.get("pdf") or {}).get("enabled", True):
+        pdf_path = os.path.join(outputs_dir, "rapport.pdf")
+        try:
+            pdf_info = pdf_report.generer_pdf_rapport(
+                {"results": results, "summary": summary},
+                pdf_path,
+                config=config,
+            )
+            if pdf_info.get("success"):
+                fichiers.append(pdf_path)
+            else:
+                detail = "; ".join(pdf_info.get("errors") or []) or "raison inconnue"
+                print(f"Avertissement : rapport PDF non généré ({detail}). Les autres exports sont disponibles.")
+        except Exception as exc:
+            print(
+                f"Avertissement : échec de la génération PDF ({type(exc).__name__} : {exc}). "
+                "Les autres exports sont disponibles."
+            )
 
     return {"outputs_dir": outputs_dir, "files": fichiers}

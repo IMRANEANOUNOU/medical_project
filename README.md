@@ -35,11 +35,11 @@ Ouvrez ensuite **http://127.0.0.1:8000** dans votre navigateur :
 2. Choisissez le moteur OCR (`tesseract`, `rapidocr`, `ocr_space`, `mistral`, `google_vision`).
 3. Choisissez éventuellement un profil de vérification (`bilan_sanguin`, `bilan_general`, `bilan_cardio`, `fiche_traumatisme`) ou laissez l'auto-détection d'une ligne `Profil : ...` dans l'image.
 4. Consultez le texte OCR brut, le tableau des champs (libellé, valeur et unité **d'origine** conservés à côté de la valeur normalisée), les problèmes détectés et le statut technique.
-5. Téléchargez les rapports en **TXT**, **CSV** ou **JSON** (chacun contient l'avertissement « simulation pédagogique, sans usage diagnostique »).
+5. Le **rapport PDF LaTeX** (`doc.tex`, une seule page A4) est **généré automatiquement** à partir des résultats OCR et **téléchargé automatiquement** dans votre navigateur. Le bouton bleu **« ⬇ Rapport PDF (LaTeX) »** permet de le retélécharger à tout moment ; les exports **TXT**, **CSV** et **JSON** restent aussi disponibles. Tous contiennent l'avertissement « simulation pédagogique, sans usage diagnostique ».
 
 La documentation interactive de l'API REST est disponible sur **http://127.0.0.1:8000/docs**.
 
-> **Confidentialité côté serveur** : les images uploadées sur le serveur web sont placées dans un dossier temporaire **supprimé automatiquement à la fin de chaque requête**. Seuls les exports générés en ligne de commande (`--image` / `--dir`) sont conservés dans `outputs/`.
+> **Confidentialité côté serveur** : les images uploadées sur le serveur web et les fichiers temporaires de compilation LaTeX sont placés dans des dossiers temporaires **supprimés automatiquement à la fin de chaque requête** (le PDF est renvoyé directement dans la réponse, rien n'est conservé sur le disque du serveur web). Seuls les exports générés en ligne de commande (`--image` / `--dir`) sont conservés dans `outputs/`.
 
 ### Utilisation en ligne de commande (CLI)
 
@@ -53,14 +53,20 @@ python main.py --image photo.jpg --ocr rapidocr --profile bilan_sanguin
 # Analyser toutes les images d'un dossier avec une API cloud
 export MISTRAL_API_KEY="votre_cle"
 python main.py --dir /chemin/vers/mes_images --ocr mistral
+
+# Sans le rapport PDF (exports TXT/CSV/JSON/PNG uniquement)
+python main.py --image photo.jpg --no-pdf
 ```
 
 Les fichiers produits en CLI dans `outputs/` :
 
+- **`rapport.pdf`** : rapport PDF LaTeX d'une page généré automatiquement depuis `doc.tex` (sauf `--no-pdf` ou `pdf.enabled = false`) ;
 - `rapport_global.txt` et `rapports/<nom_image>.txt` ;
 - `resultats.csv` et `resultats.json` ;
 - `statuts.png` et `problemes.png` ;
 - `brouillon_email.txt`.
+
+Si LaTeX n'est pas installé ou échoue, un message d'avertissement en français s'affiche et **tous les autres fichiers (TXT, CSV, JSON, PNG) sont quand même écrits**.
 
 ### Appeler l'API REST par `curl` ou Python
 
@@ -80,6 +86,11 @@ curl -X POST http://127.0.0.1:8000/api/analyze \
   -F "ocr_provider=mistral" \
   -F "api_key=VOTRE_CLE_MISTRAL"
 ```
+
+La réponse JSON de `POST /api/analyze` contient aussi :
+- `pdf_base64` : le rapport PDF encodé en base64 (`null` si la génération a échoué) — à décoder en binaire pour obtenir le `.pdf` ;
+- `pdf_info` : `{generated, filename, pages, engine, warnings, errors}` ;
+- option de formulaire `include_pdf=false` pour demander uniquement le JSON sans compiler de PDF.
 
 ### Où mettre ma clé OCR.Space (ou Mistral / Google) ?
 
@@ -236,7 +247,7 @@ Autres API cloud OCR connues (non intégrées ici) :
    - `A_VERIFIER` : au moins un problème de règle détecté (ex. OCR a mal lu `bpm` en `udq` ou lu une unité non listée comme `mmol/L`) ;
    - `NON_EVALUABLE` : OCR vide/échoué (clé API manquante, aucun texte lu) ou texte sans aucune mesure ;
    - `REJETE` : image corrompue, illisible ou exception grave isolée à cette image.
-5. **`reporting.py`** : génère les rapports texte, CSV, JSON, graphiques PNG et brouillon d'e-mail. Il **ne recalcule jamais `status`** et insère systématiquement `common.DISCLAIMER`.
+5. **`reporting.py`** et **`pdf_report.py`** : génèrent les rapports texte, CSV, JSON, graphiques PNG, brouillon d'e-mail et le rapport PDF LaTeX. Ils **ne recalculent jamais `status`** et insèrent systématiquement l'avertissement pédagogique.
 
 ### Conseils pratiques pour de vraies images
 
@@ -246,20 +257,112 @@ Autres API cloud OCR connues (non intégrées ici) :
 
 ---
 
-## 5. Structure des fichiers du projet
+## 5. Rapport PDF automatique en LaTeX (`doc.tex`)
+
+Le projet génère un rapport **PDF LaTeX d'une seule page A4** en utilisant directement **`doc.tex` comme gabarit** (même mise en page, mêmes marges, polices, couleurs et sections). Il est produit :
+
+- **automatiquement dans l'interface web** après chaque analyse OCR (téléchargement automatique + bouton **« ⬇ Rapport PDF (LaTeX) »**) ;
+- **automatiquement en CLI** dans `outputs/rapport.pdf` lors de `save_results` (sauf `--no-pdf`) ;
+- **dans l'API REST** (`POST /api/analyze`) dans le champ `pdf_base64`.
+
+### Contenu du PDF
+
+Le rapport reprend le design de `doc.tex` et y insère les **vrais résultats OCR du lot** :
+
+- **En-tête** : identifiant du rapport, date du jour, moteur(s) OCR réellement utilisé(s), nombre de fichiers ;
+- **1. Résumé du traitement** : nombre de documents, cohérents selon les règles, à vérifier, non évaluables / rejetés (statuts lus tels quels dans `results`, jamais recalculés) ;
+- **2. Détail des documents** : nom du fichier, champs extraits (`libellé : valeur unité`), problèmes détectés par les règles (ou résultat du contrôle technique), et **statut technique exact** (`COHERENT_SELON_REGLES`, `A_VERIFIER`, `NON_EVALUABLE`, `REJETE`) ;
+- **3. Extrait du texte OCR** : extrait réel du texte lu par l'OCR (échappé LaTeX de façon sûre) ;
+- **4. Conclusion technique** : synthèse technique des statuts et catégories d'anomalies (sans aucune interprétation médicale) ;
+- **Avertissement** : la mention **« Simulation pédagogique, sans usage diagnostique »** (avec un filet de sécurité qui la réinsère avant `\end{document}` si le bloc a été supprimé de `doc.tex`).
+
+### Comment tenir sur une page quelle que soit la taille du lot ?
+
+`doc.tex` n'est **jamais déformé** (marges, police, espacement et sections restent identiques). `pdf_report.py` teste plusieurs niveaux de densité de contenu (nombre de champs/problèmes détaillés par cellule) et ajuste par dichotomie le nombre de lignes de documents individuelles affichées, **vérifié par une vraie compilation LaTeX** (nombre de pages mesuré, dépassements horizontaux contrôlés) :
+
+- si tout tient sur une page au niveau le plus riche, rien n'est tronqué ;
+- pour les gros lots (ex. 25 ou 50 images), une **ligne de synthèse** indique le nombre de documents restants et renvoie aux exports CSV/JSON qui contiennent l'intégralité des champs, statuts et problèmes, tandis que le résumé (section 1) et la conclusion (section 4) comptent **tous** les documents ;
+- les valeurs numériques et unités ne sont jamais coupées en deux (seuls les libellés trop longs sont abrégés), et tous les caractères OCR spéciaux (`& % $ # _ { } ~ ^ \`, accents, `œ`, `€`, `µmol/L`, `≥`…) sont convertis en commandes LaTeX sûres (aucune injection LaTeX possible).
+
+### Jetons (`{{...}}`) disponibles dans `doc.tex`
+
+Vous pouvez modifier les textes ou couleurs de `doc.tex` (sans toucher aux sections principales si vous voulez garder le design) ; les jetons suivants sont remplacés en une seule passe :
+
+| Jeton | Contenu |
+|---|---|
+| `{{REPORT_ID}}` | Identifiant du rapport (ex. `OCR-20261230-124500`) |
+| `{{DATE}}` | Date de génération (`JJ/MM/AAAA`) |
+| `{{MOTEUR_OCR}}` | Libellé du ou des moteurs OCR utilisés |
+| `{{NB_DOCUMENTS_TXT}}` | Nombre de fichiers avec accord pluriel (`1 fichier` / `3 fichiers`) |
+| `{{NB_DOCUMENTS}}` | Nombre total de documents |
+| `{{NB_COHERENTS}}` | Nombre de `COHERENT_SELON_REGLES` |
+| `{{NB_A_VERIFIER}}` | Nombre de `A_VERIFIER` |
+| `{{NB_NON_EVALUABLES}}` | Nombre de `NON_EVALUABLE` + `REJETE` |
+| `{{ROWS_DOCUMENTS}}` | Lignes LaTeX du tableau de la section 2 (avec `\midrule` entre chaque ligne) |
+| `{{OCR_EXCERPT}}` | Extrait du texte OCR pour la section 3 (lignes séparées par `\\`) |
+| `{{CONCLUSIONS}}` | Paragraphe de conclusion technique de la section 4 |
+
+Si `doc.tex` est introuvable, un gabarit de secours équivalent (intégré dans `pdf_report.py`) est utilisé automatiquement avec un avertissement.
+
+### Installer un moteur LaTeX
+
+Deux options au choix. L'ordre de détection automatique est :
+**`LATEX_ENGINE` (variable d'environnement) ou `config["pdf"]["latex_engine"]` → `pdflatex` dans le `PATH` → `.local/tectonic/tectonic` → `tectonic` / `xelatex` / `lualatex` dans le `PATH`**.
+
+#### Option A — TeX Live classique (`pdflatex`, avec `sudo`)
+
+```bash
+sudo apt update
+sudo apt install texlive-latex-base texlive-latex-recommended texlive-latex-extra texlive-lang-french texlive-fonts-recommended
+```
+
+Dès que `pdflatex` est présent dans le `PATH`, il est utilisé automatiquement (2 passes de compilation pour les tableaux `tabularx`).
+
+#### Option B — Tectonic sans `sudo` (installé localement dans le projet)
+
+C'est l'option **déjà installée et fonctionnelle sur cette machine** :
+
+```bash
+bash scripts/install_latex_local.sh
+```
+
+Le script télécharge le binaire statique officiel de **Tectonic** dans `.local/tectonic/tectonic` (ignoré par git via `.local/`), sans aucun droit root. Tectonic télécharge ses paquets LaTeX à la demande dans `~/.cache/tectonic` au premier lancement (ensuite, une compilation prend moins d'une seconde).
+
+### Réglages `config.json` (bloc `"pdf"`)
+
+```json
+"pdf": {
+  "enabled": true,
+  "template": "doc.tex",
+  "latex_engine": "",
+  "timeout_seconds": 180
+}
+```
+
+- `enabled` : `false` désactive complètement la génération PDF ;
+- `template` : chemin du gabarit LaTeX (`doc.tex` par défaut) ;
+- `latex_engine` : chemin ou nom d'un exécutable LaTeX précis (vide = détection automatique ; la variable d'environnement `LATEX_ENGINE` a priorité) ;
+- `timeout_seconds` : délai maximal accordé à une compilation LaTeX.
+
+---
+
+## 6. Structure des fichiers du projet
 
 ```text
-app.py               # Serveur FastAPI : page HTML d'upload + POST /api/analyze + GET /api/providers (sans classe)
-main.py              # CLI : lance le serveur par défaut, ou analyse --image / --dir en ligne de commande
+app.py               # Serveur FastAPI : page HTML d'upload + POST /api/analyze (PDF auto) + GET /api/providers (sans classe)
+main.py              # CLI : lance le serveur par défaut, ou analyse --image / --dir (option --no-pdf)
 documents.py         # 5 moteurs OCR : tesseract, rapidocr, ocr_space, mistral, google_vision (sans fallback .txt)
 extraction.py        # Parsing du texte OCR (lignes, tableaux, unités) et appariement au catalogue
 normalization.py     # Catalogue de champs, vérification et conversion des unités
 validation.py        # Règles de cohérence techniques et calcul du statut (sans comparaison à des tests fictifs)
+pdf_report.py        # Génération du rapport PDF LaTeX (remplissage doc.tex, compilation, 1 page garantie)
+doc.tex              # Gabarit LaTeX une page A4 (design du rapport) avec jetons {{...}}
 reporting.py         # Rapports TXT, CSV, JSON, graphiques PNG, brouillon d'e-mail (DISCLAIMER systématique)
-pipeline.py          # Orchestration image par image (erreurs isolées) + sauvegarde des sorties
+pipeline.py          # Orchestration image par image (erreurs isolées) + sauvegarde des sorties (dont rapport.pdf)
 common.py            # Constantes (dont DISCLAIMER), chargement config.json et .env, chemins
-config.json          # Profils, 27 champs, unités, conversions, règles et réglages OCR
+config.json          # Profils, 27 champs, unités, conversions, règles, réglages OCR et bloc "pdf"
 requirements.txt     # Dépendances Python
 scripts/install_tesseract_local.sh  # Installateur Tesseract + fra sans sudo dans .local/tesseract/
-outputs/             # Dossier des rapports générés en CLI (vide au dépôt hors .gitkeep)
+scripts/install_latex_local.sh      # Installateur Tectonic (LaTeX) sans sudo dans .local/tectonic/
+outputs/             # Dossier des rapports générés en CLI (dont rapport.pdf)
 ```

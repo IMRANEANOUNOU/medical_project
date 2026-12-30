@@ -43,7 +43,7 @@ import shutil
 import statistics
 from typing import Any
 
-from common import PROJECT_DIR
+from common import PROJECT_DIR, load_dotenv_if_present
 
 EXTENSIONS_IMAGES_DEFAUT = [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"]
 
@@ -208,12 +208,22 @@ def resoudre_commande_tesseract(config: dict | None = None) -> str | None:
 def get_providers_status(config: dict | None = None) -> list[dict]:
     """Décrit les moteurs OCR pour l'interface (disponibilité, sans secret)."""
     config = config or {}
+    load_dotenv_if_present()
+    ocr_cfg = config.get("ocr") or {}
+    cles_config = {
+        "ocr_space": "ocr_space_api_key",
+        "mistral": "mistral_api_key",
+        "google_vision": "google_vision_api_key",
+    }
     infos = []
     for pid, meta in OCR_PROVIDERS.items():
         entree = dict(meta)
         entree["id"] = pid
         key_env = meta.get("key_env")
         entree["key_configured"] = bool(key_env and os.environ.get(key_env, "").strip())
+        cle_cfg_nom = cles_config.get(pid)
+        if not entree["key_configured"] and cle_cfg_nom:
+            entree["key_configured"] = bool(str(ocr_cfg.get(cle_cfg_nom) or "").strip())
         if pid == "google_vision" and not entree["key_configured"]:
             entree["key_configured"] = bool(os.environ.get("GOOGLE_VISION_ACCESS_TOKEN", "").strip())
 
@@ -433,6 +443,7 @@ def _ocr_rapidocr(image_path: str, config: dict) -> dict:
 
 def _cle_api(config: dict, nom_env: str, api_key_override: str | None, cle_config: str) -> str:
     """Récupère une clé API sans jamais l'écrire en dur ni la journaliser."""
+    load_dotenv_if_present()
     if api_key_override and api_key_override.strip():
         return api_key_override.strip()
     ocr_cfg = config.get("ocr") or {}

@@ -1,0 +1,135 @@
+
+\documentclass[10pt,a4paper]{article}
+
+% Packages
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage[margin=1.6cm]{geometry}
+\usepackage{tabularx,booktabs,array}
+\usepackage{enumitem}
+
+% Document settings
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.4}
+
+\begin{document}
+
+% ================= HEADER =================
+
+\begin{center}
+    {\Large\bfseries RAPPORT DE CONTRÔLE OCR}
+
+    \vspace{3pt}
+    {\small Analyse technique de documents -- Extraction OCR et règles de cohérence}
+
+    \vspace{8pt}
+    \rule{\linewidth}{0.6pt}
+\end{center}
+
+\vspace{5pt}
+
+% ================= INFORMATION =================
+
+\begin{tabularx}{\linewidth}{@{}X X@{}}
+\textbf{Rapport ID :} {{REPORT_ID}} &
+\textbf{Date :} {{DATE}} \\
+
+\textbf{Moteur OCR :} {{MOTEUR_OCR}} &
+\textbf{Documents :} {{NB_DOCUMENTS_TXT}}
+\end{tabularx}
+
+\vspace{12pt}
+
+% ================= SUMMARY =================
+
+\textbf{1. RÉSUMÉ DU TRAITEMENT}
+
+\vspace{3pt}
+
+\begin{tabularx}{\linewidth}{@{}X c@{}}
+\toprule
+\textbf{Indicateur} & \textbf{Résultat} \\
+\midrule
+Documents traités & {{NB_DOCUMENTS}} \\
+Cohérents selon les règles & {{NB_COHERENTS}} \\
+Documents à vérifier & {{NB_A_VERIFIER}} \\
+Non évaluables / rejetés & {{NB_NON_EVALUABLES}} \\
+\bottomrule
+\end{tabularx}
+
+\vspace{14pt}
+
+% ================= DETAILS =================
+
+\textbf{2. DÉTAIL DES DOCUMENTS}
+
+\vspace{3pt}
+
+\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}X >{\raggedright\arraybackslash}p{2.2cm}@{}}
+\toprule
+\textbf{Fichier} &
+\textbf{Champs extraits} &
+\textbf{Contrôle technique} &
+\textbf{Statut} \\
+\midrule
+
+{{ROWS_DOCUMENTS}}
+
+\bottomrule
+\end{tabularx}
+\normalsize
+
+\vspace{14pt}
+
+% ================= OCR TEXT =================
+
+\textbf{3. EXTRAIT DU TEXTE OCR}
+
+\vspace{3pt}
+
+\begin{quote}
+\small
+{{OCR_EXCERPT}}
+\end{quote}
+
+\vspace{8pt}
+
+% ================= CONCLUSION =================
+
+\textbf{4. CONCLUSION TECHNIQUE}
+
+{{CONCLUSIONS}}
+
+\vspace{12pt}
+
+% ================= WARNING =================
+
+\hrule
+\vspace{6pt}
+
+\textbf{AVERTISSEMENT}
+
+\small
+Simulation pédagogique, sans usage diagnostique.
+
+Ce rapport vérifie uniquement la cohérence technique des données extraites par OCR. Il ne fournit aucun diagnostic, avis médical ou interprétation de santé.
+
+\normalsize
+
+\vfill
+
+% ================= FOOTER =================
+
+\begin{center}
+    \rule{0.45\linewidth}{0.4pt}
+
+    \vspace{4pt}
+    {\footnotesize Généré automatiquement par l'application de contrôle OCR\\
+    Documents analysés par OCR -- Rapport à usage pédagogique}
+\end{center}
+
+\end{document}

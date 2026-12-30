@@ -28,6 +28,12 @@
     "mistral_model": "mistral-ocr-latest",
     "api_timeout_seconds": 60
   },
+  "pdf": {
+    "enabled": true,
+    "template": "doc.tex",
+    "latex_engine": "",
+    "timeout_seconds": 180
+  },
   "fields": [
     {
       "field_id": "temperature",

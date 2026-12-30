@@ -56,12 +56,14 @@ Options :
                             depuis .env, l'environnement ou config.json).
     --config CHEMIN         Fichier de configuration JSON (défaut : config.json).
     --no-save               En CLI, n'écrit pas les fichiers dans outputs/.
+    --no-pdf                Désactive la génération automatique du rapport PDF LaTeX.
 
 Clés API lues depuis l'environnement (ou un fichier .env à la racine du projet) :
     OCRSPACE_API_KEY, MISTRAL_API_KEY, GOOGLE_VISION_API_KEY (ou GOOGLE_VISION_ACCESS_TOKEN).
 
-Les sorties CLI (rapport_global.txt, rapports/*.txt, resultats.csv, resultats.json,
-statuts.png, problemes.png, brouillon_email.txt) sont écrites dans outputs/.
+Les sorties CLI (rapport.pdf généré par LaTeX depuis doc.tex, rapport_global.txt,
+rapports/*.txt, resultats.csv, resultats.json, statuts.png, problemes.png,
+brouillon_email.txt) sont écrites dans outputs/.
 """
     print(texte)
 
@@ -79,6 +81,7 @@ def _parser_arguments(argv: list[str]) -> tuple[dict, str | None]:
         "api-key": None,
         "config": os.path.join(PROJECT_DIR, "config.json"),
         "no_save": False,
+        "no_pdf": False,
         "help": False,
     }
 
@@ -100,6 +103,8 @@ def _parser_arguments(argv: list[str]) -> tuple[dict, str | None]:
             opts["serve"] = True
         elif arg == "--no-save":
             opts["no_save"] = True
+        elif arg == "--no-pdf":
+            opts["no_pdf"] = True
         elif arg in ("--host", "--port", "--ocr", "--profile", "--config", "--api-key"):
             val = _valeur_suivante(arg)
             cle = arg[2:]
@@ -209,6 +214,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Erreur lors du chargement de la configuration : {exc}", file=sys.stderr)
         return 1
 
+    if opts.get("no_pdf"):
+        config.setdefault("pdf", {})["enabled"] = False
+
     try:
         chemins = _collecter_images_cli(opts["images"], opts["dirs"])
     except Exception as exc:
@@ -255,7 +263,7 @@ def main(argv: list[str] | None = None) -> int:
     if not opts["no_save"]:
         try:
             sortie = save_results(analyse, config)
-            print(f"\nRapports, CSV, JSON et graphiques enregistrés dans : {sortie['outputs_dir']}")
+            print(f"\nRapports (TXT, PDF LaTeX), CSV, JSON et graphiques enregistrés dans : {sortie['outputs_dir']}")
             for f in sortie["files"]:
                 print(f"  - {f}")
         except Exception as exc:
