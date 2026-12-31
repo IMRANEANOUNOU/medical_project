@@ -1,0 +1,11 @@
+FICHE DE SUIVI CARDIOVASCULAIRE (FICTIF)
+Dossier : CASE_024
+Profil : bilan_cardio
+
+Pression systolique : 124 mmHg
+Pression diastolique : 80 mmHg
+Fréquence cardiaque : 75 bpm
+Au repos : Oui
+Essoufflement : Non
+
+Mention : « simulation pédagogique, sans usage diagnostique »

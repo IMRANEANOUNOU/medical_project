@@ -1,0 +1,13 @@
+FICHE DE SUIVI TRAUMATISME (FICTIF)
+Dossier : CASE_034
+Profil : fiche_traumatisme
+
+Température : 37.1 C
+Fréquence cardiaque : 85 bpm
+SpO2 : 97 %
+Niveau de douleur : 7 pts
+Plaie ouverte : Oui
+Plaie ouverte : Non
+Mobilité réduite : Oui
+
+Mention : « simulation pédagogique, sans usage diagnostique »

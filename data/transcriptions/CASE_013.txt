@@ -1,0 +1,13 @@
+COMPTE RENDU DE BILAN SANGUIN (FICTIF)
+Dossier : CASE_013
+Profil : bilan_sanguin
+
+Glycémie : 1.12 g/L
+Hémoglobine : 13.8 g/dL
+Cholestérol : 1.75 g/L
+Créatinine : 8.8 mg/L
+À jeun : Non
+Anticoagulant : Oui
+Prélèvement conforme : Oui
+
+Mention : « simulation pédagogique, sans usage diagnostique »

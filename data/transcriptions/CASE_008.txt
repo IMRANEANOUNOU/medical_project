@@ -1,0 +1,12 @@
+FICHE DE BILAN GÉNÉRAL (FICTIF)
+Dossier : CASE_008
+Profil : bilan_general
+
+Température : -30 C
+Poids : -12 kg
+Taille : 170 cm
+Fréquence cardiaque : 72 bpm
+Fièvre signalée : Non
+Allergie connue : Non
+
+Mention : « simulation pédagogique, sans usage diagnostique »

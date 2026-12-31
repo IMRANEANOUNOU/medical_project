@@ -1,0 +1,12 @@
+FICHE DE BILAN GÉNÉRAL (FICTIF)
+Dossier : CASE_007
+Profil : bilan_general
+
+Température : 36.5 C
+Température : 38.9 C
+Poids : 64 uuu
+Fréquence cardiaque : 84 bpm
+Fièvre signalée : Oui
+Fièvre signalée : Non
+
+Mention : « simulation pédagogique, sans usage diagnostique »

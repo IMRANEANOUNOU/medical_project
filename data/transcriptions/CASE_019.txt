@@ -1,0 +1,13 @@
+COMPTE RENDU DE BILAN SANGUIN (FICTIF)
+Dossier : CASE_019
+Profil : bilan_sanguin
+
+Glycémie : 0.94 g/L
+Hémoglobine : 14.4 g/dL
+Cholestérol : 1.68 g/L
+Code tube interne : LAB-2026-88
+À jeun : Oui
+Anticoagulant : Non
+Prélèvement conforme : Oui
+
+Mention : « simulation pédagogique, sans usage diagnostique »

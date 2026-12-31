@@ -1,0 +1,13 @@
+FICHE DE BILAN GÉNÉRAL (FICTIF)
+Dossier : CASE_003
+Profil : bilan_general
+
+Temp : 36.8 C
+Masse : 81 kg
+Height : 182 cm
+FC : 66 bpm
+Fièvre signalée : Non
+Allergie connue : Non
+Traitement en cours : Non
+
+Mention : « simulation pédagogique, sans usage diagnostique »

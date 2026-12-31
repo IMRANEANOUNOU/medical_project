@@ -1,0 +1,10 @@
+DOCUMENT DE MESURES DIVERSES (FICTIF)
+Dossier : CASE_037
+Profil : aucun
+
+Température : 37.0 C
+Glycémie : 1.04 g/L
+Poids : 74 kg
+Allergie connue : Non
+
+Mention : « simulation pédagogique, sans usage diagnostique »

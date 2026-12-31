@@ -1,0 +1,11 @@
+COMPTE RENDU DE BILAN SANGUIN (FICTIF)
+Dossier : CASE_015
+Profil : bilan_sanguin
+
+Glycémie : 1.15 blabla
+Hémoglobine : 14.5 g/dL
+Cholestérol : 1.80 g/L
+À jeun : Oui
+Prélèvement conforme : Oui
+
+Mention : « simulation pédagogique, sans usage diagnostique »

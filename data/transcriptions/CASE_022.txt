@@ -1,0 +1,13 @@
+FICHE DE SUIVI CARDIOVASCULAIRE (FICTIF)
+Dossier : CASE_022
+Profil : bilan_cardio
+
+Tension systolique : 118 mmHg
+Tension diastolique : 76 mmHg
+Pouls : 68 bpm
+Saturation O2 : 99 %
+Au repos : Oui
+Essoufflement : Non
+Douleur thoracique : Non
+
+Mention : « simulation pédagogique, sans usage diagnostique »

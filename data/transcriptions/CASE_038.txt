@@ -1,0 +1,9 @@
+DOCUMENT DE MESURES DIVERSES (FICTIF)
+Dossier : CASE_038
+Profil : aucun
+
+Température : 36.8 C
+Glycémie : 5.4 zzz
+Allergie connue : Oui
+
+Mention : « simulation pédagogique, sans usage diagnostique »
