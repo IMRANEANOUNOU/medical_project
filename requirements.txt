@@ -12,15 +12,12 @@ streamlit>=1.45
 pandas>=2.0
 altair>=5.0
 
-# Appel des API OCR cloud (OCR.Space, Mistral OCR, Google Cloud Vision)
-requests>=2.31
-
-# OCR local et lecture des images
+# OCR local et lecture des images (100 % hors ligne, conforme loi 09-08)
 Pillow>=10.0
 pytesseract>=0.3.10
 
 # OCR neuronal local hors ligne (RapidOCR + ONNX Runtime ; installe aussi opencv-python-headless).
-# Optionnel si vous utilisez uniquement Tesseract ou des API cloud :
+# Optionnel si vous utilisez uniquement Tesseract :
 # vous pouvez commenter ces deux lignes pour une installation plus légère.
 rapidocr>=3.0
 onnxruntime>=1.17

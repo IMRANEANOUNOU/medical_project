@@ -40,9 +40,6 @@ DISCLAIMER_PDF = "Simulation pédagogique, sans usage diagnostique"
 _LIBELLÉS_MOTEURS = {
     "tesseract": "Tesseract (local)",
     "rapidocr": "RapidOCR (local)",
-    "ocr_space": "OCR.Space (API cloud)",
-    "mistral": "Mistral OCR (API cloud)",
-    "google_vision": "Google Cloud Vision (API cloud)",
 }
 
 # Gabarit de secours utilisé UNIQUEMENT si le fichier doc.tex a été supprimé.

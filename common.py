@@ -34,9 +34,8 @@ ALL_STATUSES = [COHERENT_SELON_REGLES, A_VERIFIER, NON_EVALUABLE, REJETE]
 def load_dotenv_if_present(path: str | None = None) -> None:
     """Charge un fichier ``.env`` local sans écraser les variables d'environnement.
 
-    Pratique pour stocker ``OCRSPACE_API_KEY``, ``MISTRAL_API_KEY`` ou
-    ``GOOGLE_VISION_API_KEY`` en local : le fichier ``.env`` est ignoré par git.
-    Aucune erreur n'est levée si le fichier est absent.
+    Pratique pour stocker des variables locales (ex. ``TESSERACT_CMD``) : le fichier
+    ``.env`` est ignoré par git. Aucune erreur n'est levée si le fichier est absent.
     """
     chemin = path or os.path.join(PROJECT_DIR, ".env")
     if not os.path.isfile(chemin):

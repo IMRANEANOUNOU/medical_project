@@ -84,7 +84,6 @@ def _preparer_items(
     items: list,
     profile_id: str | None,
     ocr_provider: str | None,
-    api_key: str | None,
 ) -> list[dict]:
     """Uniformise la liste d'entrées (chemins str ou dictionnaires) en items dicts."""
     prepares: list[dict] = []
@@ -129,7 +128,6 @@ def _preparer_items(
                 "image_path": str(chemin) if chemin else "",
                 "profile_id": pid_effectif,
                 "ocr_provider": prov_effectif,
-                "api_key": entree.get("api_key") if entree.get("api_key") is not None else api_key,
             }
         )
     return prepares
@@ -161,7 +159,6 @@ def process_case(case: dict, config: dict, label_index: dict, rules: list[dict])
         image_path,
         config=config,
         provider=ocr_provider,
-        api_key=case.get("api_key"),
     )
 
     extracted_fields: list[dict] = []
@@ -287,7 +284,6 @@ def analyze_images(
     config: dict,
     profile_id: str | None = None,
     ocr_provider: str | None = None,
-    api_key: str | None = None,
 ) -> dict:
     """Analyse une liste d'images uploadées (chemins ou descripteurs dict).
 
@@ -299,8 +295,7 @@ def analyze_images(
         profile_id: Profil facultatif appliqué aux images qui n'en précisent pas
             (ex. ``"bilan_sanguin"``). Si ``None``, auto-détection éventuelle
             via une ligne « Profil : ... » dans l'image.
-        ocr_provider: Moteur OCR forcé pour ce lot (sinon ``config["ocr"]["provider"]``).
-        api_key: Clé API optionnelle utilisée uniquement en mémoire pour ce lot.
+        ocr_provider: Moteur OCR local forcé pour ce lot (sinon ``config["ocr"]["provider"]``).
 
     Returns:
         ``{"disclaimer": DISCLAIMER, "results": [...], "summary": {...}}``.
@@ -326,7 +321,7 @@ def analyze_images(
         rules = []
         warnings_globaux.append(f"Chargement des règles indisponible : {exc}")
 
-    items_preparés = _preparer_items(items, profile_id, ocr_provider, api_key)
+    items_preparés = _preparer_items(items, profile_id, ocr_provider)
     resultats: list[dict] = []
 
     for item in items_preparés:

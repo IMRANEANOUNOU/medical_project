@@ -1,4 +1,4 @@
-"""Interface web Streamlit — Scanner animé, 5 moteurs OCR, e-mail HTML automatisé,
+"""Interface web Streamlit — Scanner animé, 2 moteurs OCR locaux (loi 09-08), e-mail HTML automatisé,
 paramètres regroupés dans la sidebar (Auto/Clair/Sombre, Wide mode, Rerun, Cache).
 
 Fonctionne en parallèle avec le serveur FastAPI ``app.py`` et s'appuie sur le
@@ -616,8 +616,16 @@ def _extraire_champs_tableau(texte: str, label_index: dict) -> list[dict]:
     return extraction.match_fields(candidats, label_index) if candidats else []
 
 
+def _obtenir_dossier_inbox(config: dict) -> str:
+    chemins = (config or {}).get("paths") or {}
+    rel = chemins.get("inbox_dir") or os.path.join("data", "images", "inbox")
+    if os.path.isabs(rel):
+        return rel
+    return os.path.join(PROJECT_DIR, rel)
+
+
 def _lister_images_locales(config: dict) -> list[str]:
-    inbox = os.path.join(PROJECT_DIR, "data", "images", "inbox")
+    inbox = _obtenir_dossier_inbox(config)
     exts = (config.get("images") or {}).get("extensions") or [".jpg", ".jpeg", ".png"]
     if not os.path.isdir(inbox):
         return []
@@ -712,7 +720,7 @@ def _construire_email_html(summary: dict, rapport_path: str) -> tuple[str, str]:
 
 
 # ---------------------------------------------------------------------------
-# Onglet 1 : Scanner interactif (Images locales ou upload + 5 moteurs OCR)
+# Onglet 1 : Scanner interactif (Images locales ou upload + 2 moteurs OCR locaux)
 # ---------------------------------------------------------------------------
 
 
@@ -1023,8 +1031,9 @@ def _onglet_lot(config: dict) -> None:
         width="stretch",
         disabled=not images_locales,
     )
+    inbox_rel = ((config or {}).get("paths") or {}).get("inbox_dir") or "data/images/inbox"
     st.caption(
-        "Déposez vos images dans `data/images/inbox/` puis cliquez sur **Analyser le lot local** "
+        f"Déposez vos images dans `{inbox_rel}/` puis cliquez sur **Analyser le lot local** "
         "(moteur OCR configuré dans `config.json`). Pour uploader une image à la volée, utilisez l'onglet **Scanner**."
     )
 
@@ -1068,7 +1077,7 @@ def _onglet_lot(config: dict) -> None:
 
     if not sortie:
         st.info(
-            "Aucun lot analysé pour le moment. Déposez des images dans `data/images/inbox/` puis lancez le lot, "
+            f"Aucun lot analysé pour le moment. Déposez des images dans `{inbox_rel}/` puis lancez le lot, "
             "ou analysez un document directement dans l'onglet **Scanner**.",
             icon=":material/info:",
         )
@@ -1717,6 +1726,42 @@ def run_app() -> None:
     config = common.load_config(config_path) if os.path.isfile(config_path) else {}
 
     with st.sidebar:
+        st.markdown('<div class="sb-section">Type de stockage</div>', unsafe_allow_html=True)
+        mode_stockage = st.radio(
+            "Type de stockage",
+            options=["Données personnelles (data)", "Données de test (test data)"],
+            index=0,
+            label_visibility="collapsed",
+        )
+        est_mode_test = mode_stockage == "Données de test (test data)"
+        if st.session_state.get("_last_storage_mode") != mode_stockage:
+            st.session_state["_last_storage_mode"] = mode_stockage
+            for cle in (
+                "pipeline_output",
+                "last_scan_result",
+                "last_scan_meta",
+                "last_scan_saved",
+                "last_scan_pdf",
+                "lot_pdf_cache",
+                "email_html_content",
+                "verif_active_id",
+            ):
+                st.session_state.pop(cle, None)
+
+        config = dict(config)
+        paths_cfg = dict(config.get("paths") or {})
+        if est_mode_test:
+            paths_cfg["outputs_dir"] = "outputs_test"
+            paths_cfg["inbox_dir"] = os.path.join("test_data", "images")
+            os.makedirs(os.path.join(PROJECT_DIR, paths_cfg["outputs_dir"]), exist_ok=True)
+            os.makedirs(os.path.join(PROJECT_DIR, paths_cfg["inbox_dir"]), exist_ok=True)
+            st.caption("Mode actif : **Test** (`test_data/images/` → `outputs_test/`)")
+        else:
+            paths_cfg.setdefault("outputs_dir", "outputs")
+            paths_cfg["inbox_dir"] = os.path.join("data", "images", "inbox")
+            st.caption(f"Mode actif : **Personnel** (`data/images/inbox/` → `{paths_cfg['outputs_dir']}/`)")
+        config["paths"] = paths_cfg
+
         st.markdown('<div class="sb-section">Apparence</div>', unsafe_allow_html=True)
         mode_theme = st.selectbox(
             "Thème",

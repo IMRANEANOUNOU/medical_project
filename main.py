@@ -49,17 +49,15 @@ Options :
     --image CHEMIN          Image à analyser en CLI (option répétable, plusieurs
                             chemins acceptés après une même option --image).
     --dir DOSSIER           Analyse toutes les images d'un dossier en CLI.
-    --ocr MOTEUR            Moteur OCR à utiliser parmi : {moteurs}.
+    --ocr MOTEUR            Moteur OCR local à utiliser parmi : {moteurs}.
     --profile PROFIL        Profil de vérification (ex. bilan_sanguin, bilan_general,
                             bilan_cardio, fiche_traumatisme) ou vide pour auto.
-    --api-key CLE           Clé API à utiliser pour cet appel uniquement (sinon lue
-                            depuis .env, l'environnement ou config.json).
     --config CHEMIN         Fichier de configuration JSON (défaut : config.json).
     --no-save               En CLI, n'écrit pas les fichiers dans outputs/.
     --no-pdf                Désactive la génération automatique du rapport PDF LaTeX.
 
-Clés API lues depuis l'environnement (ou un fichier .env à la racine du projet) :
-    OCRSPACE_API_KEY, MISTRAL_API_KEY, GOOGLE_VISION_API_KEY (ou GOOGLE_VISION_ACCESS_TOKEN).
+Traitement 100 % local (conforme à la loi 09-08) : aucune donnée n'est envoyée vers
+des services d'IA externes.
 
 Les sorties CLI (rapport.pdf généré par LaTeX depuis doc.tex, rapport_global.txt,
 rapports/*.txt, resultats.csv, resultats.json, statuts.png, problemes.png,
@@ -78,7 +76,6 @@ def _parser_arguments(argv: list[str]) -> tuple[dict, str | None]:
         "dirs": [],
         "ocr": None,
         "profile": None,
-        "api-key": None,
         "config": os.path.join(PROJECT_DIR, "config.json"),
         "no_save": False,
         "no_pdf": False,
@@ -105,7 +102,7 @@ def _parser_arguments(argv: list[str]) -> tuple[dict, str | None]:
             opts["no_save"] = True
         elif arg == "--no-pdf":
             opts["no_pdf"] = True
-        elif arg in ("--host", "--port", "--ocr", "--profile", "--config", "--api-key"):
+        elif arg in ("--host", "--port", "--ocr", "--profile", "--config"):
             val = _valeur_suivante(arg)
             cle = arg[2:]
             if cle == "port":
@@ -117,7 +114,7 @@ def _parser_arguments(argv: list[str]) -> tuple[dict, str | None]:
                 opts[cle] = val
         elif arg.startswith("--") and "=" in arg:
             nom, val = arg.split("=", 1)
-            if nom in ("--host", "--port", "--ocr", "--profile", "--config", "--api-key"):
+            if nom in ("--host", "--port", "--ocr", "--profile", "--config"):
                 if nom == "--port":
                     opts["port"] = int(val)
                 else:
@@ -232,7 +229,6 @@ def main(argv: list[str] | None = None) -> int:
         config,
         profile_id=opts["profile"],
         ocr_provider=opts["ocr"],
-        api_key=opts["api-key"],
     )
 
     print(DISCLAIMER)

@@ -49,7 +49,7 @@ load_dotenv_if_present()
 
 app = FastAPI(
     title="Analyse OCR d'images — vérification pédagogique",
-    description=f"{DISCLAIMER} — Analyse d'images uploadées par OCR (local ou API cloud). Aucun diagnostic médical.",
+    description=f"{DISCLAIMER} — Analyse d'images uploadées par OCR 100 % local (conforme loi 09-08). Aucun diagnostic médical.",
     version="2.0.0",
 )
 
@@ -97,11 +97,7 @@ def health() -> dict:
 
 @app.get("/api/providers")
 def api_providers() -> dict:
-    """Liste les moteurs OCR (local/cloud), leur disponibilité et la config des clés.
-
-    Ne renvoie JAMAIS la valeur des clés API, uniquement des booléens indiquant
-    si une variable d'environnement est déjà renseignée sur le serveur.
-    """
+    """Liste les moteurs OCR locaux et leur disponibilité."""
     config = _charger_config()
     return {
         "default_provider": (config.get("ocr") or {}).get("provider", "tesseract"),
@@ -118,20 +114,17 @@ async def api_analyze(
     images: list[UploadFile] | None = File(None),
     ocr_provider: str | None = Form(None),
     profile_id: str | None = Form(None),
-    api_key: str | None = Form(None),
     include_pdf: bool = Form(True),
 ) -> JSONResponse:
-    """Analyse les images uploadées (multipart) avec le moteur OCR choisi.
+    """Analyse les images uploadées (multipart) avec le moteur OCR local choisi.
 
     Args:
         files: Fichiers image envoyés dans le champ ``files`` (``images`` accepté
             comme alias). Plusieurs images peuvent être envoyées d'un coup.
-        ocr_provider: Moteur OCR (``tesseract``, ``rapidocr``, ``ocr_space``,
-            ``mistral``, ``google_vision``). Sinon celui de ``config.json``.
+        ocr_provider: Moteur OCR local (``tesseract`` ou ``rapidocr``). Sinon
+            celui de ``config.json``.
         profile_id: Profil optionnel (``bilan_general``, ``bilan_sanguin``,
             ``bilan_cardio``, ``fiche_traumatisme``) ou vide pour auto-détection.
-        api_key: Clé API facultative pour cet appel uniquement (sinon variable
-            d'environnement correspondante). Jamais enregistrée sur disque.
         include_pdf: Génère automatiquement le rapport PDF LaTeX à partir de
             ``doc.tex`` (``True`` par défaut, ou selon ``pdf.enabled``).
 
@@ -175,8 +168,6 @@ async def api_analyze(
             detail=f"Moteur OCR inconnu : '{prov}'. Choisissez parmi : {', '.join(documents.OCR_PROVIDERS)}.",
         )
 
-    cle = (api_key or "").strip() or None
-
     # Vérification de taille en mémoire avant traitement.
     contenus: list[tuple[str, bytes]] = []
     for upload in uploads:
@@ -205,7 +196,6 @@ async def api_analyze(
             config,
             profile_id=pid_effectif,
             ocr_provider=prov,
-            api_key=cle,
         )
 
     results_avec_rapports = []
@@ -321,14 +311,12 @@ _HTML_PAGE = r"""<!DOCTYPE html>
   .prov-opt .titre { font-weight: 600; font-size: .9rem; }
   .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .72rem; font-weight: 700; }
   .badge.local { background: var(--green-bg); color: var(--green); }
-  .badge.cloud { background: var(--blue-bg); color: var(--blue); }
   .badge.ok { background: var(--green-bg); color: var(--green); }
   .badge.warn { background: var(--orange-bg); color: var(--orange); }
   .info-box { margin-top: 14px; padding: 13px 15px; border-radius: 9px; background: #f7f9fc; border: 1px solid var(--border); font-size: .9rem; }
   .info-box a { color: var(--primary); }
   .privacy { margin-top: 10px; padding: 10px 13px; border-radius: 8px; font-size: .86rem; font-weight: 500; }
   .privacy.local { background: var(--green-bg); color: var(--green); }
-  .privacy.cloud { background: var(--orange-bg); color: var(--orange); }
   .form-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 14px; }
   label.lbl { display: block; font-weight: 600; font-size: .88rem; margin-bottom: 5px; }
   select, input[type="password"], input[type="text"] { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; font-size: .92rem; background: #fff; }
@@ -389,10 +377,6 @@ _HTML_PAGE = r"""<!DOCTYPE html>
         <select id="profileSelect">
           <option value="">Auto-détection (« Profil : ... ») ou sans profil obligatoire</option>
         </select>
-      </div>
-      <div id="apiKeyBox" style="display:none;">
-        <label class="lbl" for="apiKeyInput">Clé API pour cette analyse (facultatif si déjà définie côté serveur)</label>
-        <input type="password" id="apiKeyInput" autocomplete="off" placeholder="Collez votre clé API — jamais enregistrée sur le disque">
       </div>
     </div>
 
@@ -469,9 +453,7 @@ function renderProviders() {
   providersData.forEach(p => {
     const div = document.createElement("label");
     div.className = "prov-opt" + (p.id === currentProviderId() ? " selected" : "");
-    const kindBadge = p.kind === "local"
-      ? '<span class="badge local">Local</span>'
-      : '<span class="badge cloud">Cloud API</span>';
+    const kindBadge = '<span class="badge local">Local</span>';
     div.innerHTML = '<input type="radio" name="ocrProvider" value="' + esc(p.id) + '"' +
       (p.id === currentProviderId() ? " checked" : "") + "> " +
       '<div style="display:inline-block;width:calc(100% - 28px);vertical-align:top;">' +
@@ -493,7 +475,6 @@ function renderProviderInfo() {
   const pid = currentProviderId();
   const p = providersData.find(x => x.id === pid);
   if (!p) return;
-  const isCloud = p.kind === "cloud";
   let statutHtml = "";
   if (pid === "tesseract") {
     statutHtml = p.available
@@ -503,13 +484,8 @@ function renderProviderInfo() {
     statutHtml = p.available
       ? '<span class="badge ok">RapidOCR prêt (modèles chargés au 1er appel)</span>'
       : '<span class="badge warn">Package rapidocr non installé</span>';
-  } else {
-    statutHtml = p.key_configured
-      ? '<span class="badge ok">Clé trouvée dans les variables d\'environnement du serveur</span>'
-      : '<span class="badge warn">Clé non définie dans l\'environnement — à saisir ci-dessous ou à exporter</span>';
   }
 
-  document.getElementById("apiKeyBox").style.display = isCloud ? "block" : "none";
   document.getElementById("providerInfo").innerHTML =
     '<div class="info-box">' +
       '<div>' + statutHtml + '</div>' +
@@ -517,7 +493,7 @@ function renderProviderInfo() {
       '<div class="muted"><strong>Installation / configuration :</strong> ' + esc(p.setup_hint) + '</div>' +
       '<div style="margin-top:4px;"><a href="' + esc(p.docs_url) + '" target="_blank" rel="noopener">Documentation officielle du moteur</a></div>' +
     '</div>' +
-    '<div class="privacy ' + (isCloud ? "cloud" : "local") + '">' + esc(p.privacy_note) + '</div>';
+    '<div class="privacy local">' + esc(p.privacy_note) + '</div>';
 }
 
 function addFiles(fileList) {
@@ -626,8 +602,6 @@ document.getElementById("analyzeBtn").addEventListener("click", async () => {
   fd.append("ocr_provider", currentProviderId());
   const pid = document.getElementById("profileSelect").value;
   if (pid) fd.append("profile_id", pid);
-  const cle = document.getElementById("apiKeyInput").value.trim();
-  if (cle) fd.append("api_key", cle);
 
   try {
     const r = await fetch("/api/analyze", { method: "POST", body: fd });

@@ -1,19 +1,19 @@
-"""Lecture OCR des images uploadées (locales ou via API cloud).
+"""Lecture OCR des images uploadées (100 % local, conforme à la loi 09-08).
 
 Aucune classe n'est utilisée : uniquement des fonctions et des dictionnaires.
 
-Cinq moteurs OCR sont proposés (sélection via ``config["ocr"]["provider"]`` ou
-l'argument ``provider``) :
+Deux moteurs OCR locaux et hors ligne sont proposés (sélection via
+``config["ocr"]["provider"]`` ou l'argument ``provider``) :
 
 - ``tesseract``     : local, hors ligne, gratuit (binaire Tesseract + pytesseract) ;
-- ``rapidocr``      : local, hors ligne, gratuit (RapidOCR + ONNX Runtime, modèle FR) ;
-- ``ocr_space``     : API cloud OCR.Space (clé ``OCRSPACE_API_KEY``) ;
-- ``mistral``       : API cloud Mistral OCR (clé ``MISTRAL_API_KEY``) ;
-- ``google_vision`` : API cloud Google Cloud Vision (``GOOGLE_VISION_API_KEY`` ou
-  ``GOOGLE_VISION_ACCESS_TOKEN``).
+- ``rapidocr``      : local, hors ligne, gratuit (RapidOCR + ONNX Runtime, modèle FR).
+
+Aucune donnée personnelle ni image n'est envoyée vers une IA externe ou un service
+cloud, garantissant la conformité avec la loi 09-08 relative à la protection des
+personnes physiques à l'égard du traitement des données à caractère personnel.
 
 Il n'y a AUCUNE transcription ``.txt`` de secours : l'analyse repose uniquement
-sur l'OCR de l'image fournie. Aucune clé API n'est écrite en dur ni sauvegardée.
+sur l'OCR de l'image fournie.
 
 Forme du dictionnaire « résultat de texte » ::
 
@@ -32,10 +32,8 @@ Forme du dictionnaire « résultat de texte » ::
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import importlib.util
-import io
 import logging
 import os
 import re
@@ -43,7 +41,7 @@ import shutil
 import statistics
 from typing import Any
 
-from common import PROJECT_DIR, load_dotenv_if_present
+from common import PROJECT_DIR
 
 EXTENSIONS_IMAGES_DEFAUT = [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff"]
 
@@ -63,36 +61,9 @@ OCR_PROVIDERS: dict[str, dict[str, Any]] = {
         "kind": "local",
         "key_env": None,
         "description": "OCR neuronal léger (RapidOCR + ONNX Runtime, modèle multilingue PP-OCRv6 adapté au français). Gratuit et hors ligne.",
-        "privacy_note": "100 % local : les images restent sur votre machine.",
+        "privacy_note": "100 % local : les images restent sur votre machine (conforme loi 09-08).",
         "setup_hint": ".venv/bin/pip install rapidocr onnxruntime (modèles téléchargés automatiquement au 1er usage).",
         "docs_url": "https://github.com/RapidAI/RapidOCR",
-    },
-    "ocr_space": {
-        "label": "OCR.Space (API cloud, offre gratuite)",
-        "kind": "cloud",
-        "key_env": "OCRSPACE_API_KEY",
-        "description": "API REST OCR.Space (moteur 2 par défaut). Offre gratuite généreuse sans carte bancaire, clé obtenue par e-mail.",
-        "privacy_note": "Cloud : l'image (ou une copie compressée < 1 Mo) est envoyée par HTTPS à OCR.Space.",
-        "setup_hint": "Clé gratuite sur https://ocr.space/ocrapi/freekey puis : export OCRSPACE_API_KEY=votre_cle",
-        "docs_url": "https://ocr.space/ocrapi",
-    },
-    "mistral": {
-        "label": "Mistral OCR (API cloud)",
-        "kind": "cloud",
-        "key_env": "MISTRAL_API_KEY",
-        "description": "API Mistral OCR (mistral-ocr-latest, OCR 4.1). Très performant sur les tableaux et documents complexes.",
-        "privacy_note": "Cloud : l'image est envoyée par HTTPS à Mistral AI (api.mistral.ai).",
-        "setup_hint": "Clé sur https://console.mistral.ai/api-keys puis : export MISTRAL_API_KEY=votre_cle",
-        "docs_url": "https://docs.mistral.ai/studio/document-processing/basic_ocr",
-    },
-    "google_vision": {
-        "label": "Google Cloud Vision (API cloud)",
-        "kind": "cloud",
-        "key_env": "GOOGLE_VISION_API_KEY",
-        "description": "API Google Cloud Vision DOCUMENT_TEXT_DETECTION. 1 000 pages gratuites par mois (hors promo, compte Google Cloud requis).",
-        "privacy_note": "Cloud : l'image est envoyée par HTTPS à Google Cloud (vision.googleapis.com).",
-        "setup_hint": "export GOOGLE_VISION_API_KEY=votre_cle (ou GOOGLE_VISION_ACCESS_TOKEN pour OAuth2).",
-        "docs_url": "https://docs.cloud.google.com/vision/docs/ocr",
     },
 }
 
@@ -206,26 +177,13 @@ def resoudre_commande_tesseract(config: dict | None = None) -> str | None:
 
 
 def get_providers_status(config: dict | None = None) -> list[dict]:
-    """Décrit les moteurs OCR pour l'interface (disponibilité, sans secret)."""
+    """Décrit les moteurs OCR locaux pour l'interface (disponibilité)."""
     config = config or {}
-    load_dotenv_if_present()
-    ocr_cfg = config.get("ocr") or {}
-    cles_config = {
-        "ocr_space": "ocr_space_api_key",
-        "mistral": "mistral_api_key",
-        "google_vision": "google_vision_api_key",
-    }
     infos = []
     for pid, meta in OCR_PROVIDERS.items():
         entree = dict(meta)
         entree["id"] = pid
-        key_env = meta.get("key_env")
-        entree["key_configured"] = bool(key_env and os.environ.get(key_env, "").strip())
-        cle_cfg_nom = cles_config.get(pid)
-        if not entree["key_configured"] and cle_cfg_nom:
-            entree["key_configured"] = bool(str(ocr_cfg.get(cle_cfg_nom) or "").strip())
-        if pid == "google_vision" and not entree["key_configured"]:
-            entree["key_configured"] = bool(os.environ.get("GOOGLE_VISION_ACCESS_TOKEN", "").strip())
+        entree["key_configured"] = False
 
         if pid == "tesseract":
             entree["available"] = resoudre_commande_tesseract(config) is not None
@@ -235,7 +193,7 @@ def get_providers_status(config: dict | None = None) -> list[dict]:
                 and importlib.util.find_spec("onnxruntime") is not None
             )
         else:
-            entree["available"] = True
+            entree["available"] = False
         infos.append(entree)
     return infos
 
@@ -282,7 +240,7 @@ def _ocr_tesseract(image_path: str, language: str, config: dict) -> dict:
             "Tesseract n'est pas installé ou est introuvable. "
             "Installez-le avec : sudo apt install tesseract-ocr tesseract-ocr-fra "
             "ou sans sudo : bash scripts/install_tesseract_local.sh "
-            "(ou choisissez le moteur 'rapidocr' / une API cloud)."
+            "(ou choisissez le moteur local 'rapidocr')."
         )
         return sortie
 
@@ -441,332 +399,20 @@ def _ocr_rapidocr(image_path: str, config: dict) -> dict:
     return sortie
 
 
-def _cle_api(config: dict, nom_env: str, api_key_override: str | None, cle_config: str) -> str:
-    """Récupère une clé API sans jamais l'écrire en dur ni la journaliser."""
-    load_dotenv_if_present()
-    if api_key_override and api_key_override.strip():
-        return api_key_override.strip()
-    ocr_cfg = config.get("ocr") or {}
-    valeur_config = ocr_cfg.get(cle_config)
-    if valeur_config and str(valeur_config).strip():
-        return str(valeur_config).strip()
-    return (os.environ.get(nom_env) or "").strip()
-
-
-def _preparer_upload_ocr_space(image_path: str, max_octets: int) -> tuple[bytes, str, str | None]:
-    """Prépare le contenu pour OCR.Space (limite gratuite de 1 Mo par fichier).
-
-    Si l'image dépasse ``max_octets``, une copie JPEG compressée/réduite est créée
-    en mémoire. Le fichier original sur disque n'est jamais modifié.
-
-    Returns:
-        ``(contenu_bytes, nom_fichier, avertissement_ou_None)``.
-    """
-    taille = os.path.getsize(image_path)
-    nom_base = os.path.basename(image_path)
-    with open(image_path, "rb") as f:
-        contenu = f.read()
-    if taille <= max_octets:
-        return contenu, nom_base, None
-
-    from PIL import Image
-
-    avertissement = (
-        f"Image de {taille / (1024 * 1024):.2f} Mo supérieure à la limite gratuite OCR.Space "
-        "(1 Mo) : une copie JPEG compressée a été envoyée (fichier original inchangé)."
-    )
-    with Image.open(image_path) as image:
-        image = image.convert("RGB")
-        for qualite in (85, 70, 55, 40):
-            tampon = io.BytesIO()
-            image.save(tampon, format="JPEG", quality=qualite, optimize=True)
-            if tampon.tell() <= max_octets:
-                return tampon.getvalue(), (os.path.splitext(nom_base)[0] + ".jpg"), avertissement
-            image.thumbnail((int(image.width * 0.85), int(image.height * 0.85)))
-
-    raise ValueError(
-        "Impossible de compresser l'image sous la limite de 1 Mo de l'offre gratuite OCR.Space. "
-        "Utilisez un autre moteur OCR (tesseract, rapidocr, mistral, google_vision)."
-    )
-
-
-def _ocr_ocr_space(image_path: str, config: dict, api_key_override: str | None) -> dict:
-    """Appelle l'API OCR.Space (POST multipart https://api.ocr.space/parse/image)."""
-    ocr_cfg = config.get("ocr") or {}
-    sortie = {"text": "", "warnings": [], "errors": []}
-
-    cle = _cle_api(config, "OCRSPACE_API_KEY", api_key_override, "ocr_space_api_key")
-    if not cle:
-        sortie["errors"].append(
-            "Clé API OCR.Space manquante. Obtenez une clé gratuite sur "
-            "https://ocr.space/ocrapi/freekey puis définissez OCRSPACE_API_KEY "
-            "(export OCRSPACE_API_KEY=votre_cle) ou saisissez-la dans l'interface."
-        )
-        return sortie
-
-    langue_cfg = str(ocr_cfg.get("ocr_space_language") or "fre").strip().lower()
-    correspondance = {"fra": "fre", "fr": "fre", "fre": "fre", "eng": "eng", "en": "eng"}
-    langue_api = correspondance.get(langue_cfg, langue_cfg or "fre")
-    moteur = str(ocr_cfg.get("ocr_space_engine") or "2").strip() or "2"
-    timeout = float(ocr_cfg.get("api_timeout_seconds") or 60)
-
-    try:
-        contenu, nom_envoi, avert = _preparer_upload_ocr_space(image_path, 950_000)
-        if avert:
-            sortie["warnings"].append(avert)
-    except Exception as exc:
-        sortie["errors"].append(f"Préparation de l'image pour OCR.Space impossible : {exc}")
-        return sortie
-
-    try:
-        import requests
-
-        reponse = requests.post(
-            "https://api.ocr.space/parse/image",
-            files={"file": (nom_envoi, contenu)},
-            data={
-                "language": langue_api,
-                "OCREngine": moteur,
-                "scale": "true",
-                "isTable": "true",
-            },
-            headers={"apikey": cle},
-            timeout=timeout,
-        )
-    except Exception as exc:
-        sortie["errors"].append(f"Connexion à l'API OCR.Space impossible : {type(exc).__name__}: {exc}")
-        return sortie
-
-    if reponse.status_code != 200:
-        extrait = (reponse.text or "")[:300].replace("\n", " ")
-        sortie["errors"].append(f"API OCR.Space : erreur HTTP {reponse.status_code} — {extrait}")
-        return sortie
-
-    try:
-        donnees = reponse.json()
-    except Exception:
-        sortie["errors"].append("API OCR.Space : réponse JSON invalide.")
-        return sortie
-
-    if donnees.get("IsErroredOnProcessing"):
-        messages = donnees.get("ErrorMessage") or donnees.get("ErrorDetails") or ["erreur non précisée"]
-        if isinstance(messages, str):
-            messages = [messages]
-        sortie["errors"].append("API OCR.Space a refusé le traitement : " + " ; ".join(str(m) for m in messages))
-        return sortie
-
-    morceaux = []
-    for page in donnees.get("ParsedResults") or []:
-        if isinstance(page, dict) and page.get("ParsedText"):
-            morceaux.append(str(page["ParsedText"]).strip())
-    sortie["text"] = "\n\n".join(m for m in morceaux if m).strip()
-    return sortie
-
-
-def _nettoyer_markdown_ocr(markdown: str) -> str:
-    """Convertit le Markdown d'un OCR (tableaux ``| a | b |``) en texte tabulé."""
-    lignes_propres = []
-    for ligne in (markdown or "").splitlines():
-        brute = ligne.strip()
-        if not brute:
-            lignes_propres.append("")
-            continue
-        if "|" in brute:
-            cellules = [c.strip() for c in brute.strip("|").split("|")]
-            non_vides = [c for c in cellules if c]
-            if non_vides and all(re.fullmatch(r":?-{2,}:?", c.replace(" ", "")) for c in non_vides):
-                continue  # ligne de séparation Markdown |---|---|
-            brut_joint = "\t".join(cellules)
-            if brut_joint.strip():
-                lignes_propres.append(brut_joint)
-                continue
-        brute = re.sub(r"^#{1,6}\s+", "", brute)
-        lignes_propres.append(brute)
-    texte = "\n".join(lignes_propres)
-    texte = re.sub(r"\n{3,}", "\n\n", texte)
-    return texte.strip()
-
-
-def _ocr_mistral(image_path: str, config: dict, api_key_override: str | None) -> dict:
-    """Appelle l'API Mistral OCR (POST https://api.mistral.ai/v1/ocr)."""
-    ocr_cfg = config.get("ocr") or {}
-    sortie = {"text": "", "warnings": [], "errors": []}
-
-    cle = _cle_api(config, "MISTRAL_API_KEY", api_key_override, "mistral_api_key")
-    if not cle:
-        sortie["errors"].append(
-            "Clé API Mistral manquante. Créez une clé sur https://console.mistral.ai/api-keys "
-            "puis définissez MISTRAL_API_KEY (export MISTRAL_API_KEY=votre_cle) "
-            "ou saisissez-la dans l'interface."
-        )
-        return sortie
-
-    modele = (
-        os.environ.get("MISTRAL_OCR_MODEL")
-        or ocr_cfg.get("mistral_model")
-        or "mistral-ocr-latest"
-    )
-    timeout = float(ocr_cfg.get("api_timeout_seconds") or 90)
-
-    try:
-        with open(image_path, "rb") as f:
-            brut = f.read()
-        from PIL import Image
-
-        with Image.open(image_path) as im:
-            fmt = (im.format or "PNG").lower()
-        mime = "image/jpeg" if fmt in ("jpg", "jpeg") else f"image/{fmt}"
-        b64 = base64.b64encode(brut).decode("ascii")
-        data_uri = f"data:{mime};base64,{b64}"
-    except Exception as exc:
-        sortie["errors"].append(f"Encodage de l'image pour Mistral impossible : {exc}")
-        return sortie
-
-    try:
-        import requests
-
-        reponse = requests.post(
-            "https://api.mistral.ai/v1/ocr",
-            headers={
-                "Authorization": f"Bearer {cle}",
-                "Content-Type": "application/json",
-            },
-            json={
-                "model": modele,
-                "document": {"type": "image_url", "image_url": data_uri},
-                "include_image_base64": False,
-            },
-            timeout=timeout,
-        )
-    except Exception as exc:
-        sortie["errors"].append(f"Connexion à l'API Mistral impossible : {type(exc).__name__}: {exc}")
-        return sortie
-
-    if reponse.status_code != 200:
-        extrait = (reponse.text or "")[:300].replace("\n", " ")
-        sortie["errors"].append(
-            f"API Mistral OCR : erreur HTTP {reponse.status_code} — {extrait} "
-            "(vérifiez la clé, le quota et le modèle configuré)."
-        )
-        return sortie
-
-    try:
-        donnees = reponse.json()
-    except Exception:
-        sortie["errors"].append("API Mistral OCR : réponse JSON invalide.")
-        return sortie
-
-    pages = []
-    for page in donnees.get("pages") or []:
-        if isinstance(page, dict) and page.get("markdown"):
-            pages.append(str(page["markdown"]))
-    sortie["text"] = _nettoyer_markdown_ocr("\n\n".join(pages))
-    return sortie
-
-
-def _ocr_google_vision(image_path: str, config: dict, api_key_override: str | None) -> dict:
-    """Appelle Google Cloud Vision (POST /v1/images:annotate, DOCUMENT_TEXT_DETECTION)."""
-    ocr_cfg = config.get("ocr") or {}
-    sortie = {"text": "", "warnings": [], "errors": []}
-
-    token_oauth = (os.environ.get("GOOGLE_VISION_ACCESS_TOKEN") or "").strip()
-    cle = _cle_api(config, "GOOGLE_VISION_API_KEY", api_key_override, "google_vision_api_key")
-    if not token_oauth and not cle:
-        sortie["errors"].append(
-            "Identifiants Google Cloud Vision manquants. Définissez GOOGLE_VISION_API_KEY "
-            "(ou GOOGLE_VISION_ACCESS_TOKEN pour un jeton OAuth2) ou saisissez la clé dans l'interface."
-        )
-        return sortie
-
-    timeout = float(ocr_cfg.get("api_timeout_seconds") or 60)
-    try:
-        with open(image_path, "rb") as f:
-            b64 = base64.b64encode(f.read()).decode("ascii")
-    except Exception as exc:
-        sortie["errors"].append(f"Lecture de l'image pour Google Vision impossible : {exc}")
-        return sortie
-
-    corps_requete: dict[str, Any] = {
-        "image": {"content": b64},
-        "features": [{"type": "DOCUMENT_TEXT_DETECTION"}],
-    }
-    hints = ocr_cfg.get("google_language_hints") or []
-    if isinstance(hints, list) and hints:
-        corps_requete["imageContext"] = {"languageHints": [str(h) for h in hints]}
-
-    url = "https://vision.googleapis.com/v1/images:annotate"
-    params = None
-    headers = {"Content-Type": "application/json"}
-    if token_oauth and not (api_key_override and api_key_override.strip()):
-        headers["Authorization"] = f"Bearer {token_oauth}"
-        projet = (os.environ.get("GOOGLE_CLOUD_PROJECT") or "").strip()
-        if projet:
-            headers["x-goog-user-project"] = projet
-    else:
-        params = {"key": cle}
-
-    try:
-        import requests
-
-        reponse = requests.post(
-            url,
-            params=params,
-            headers=headers,
-            json={"requests": [corps_requete]},
-            timeout=timeout,
-        )
-    except Exception as exc:
-        sortie["errors"].append(f"Connexion à Google Cloud Vision impossible : {type(exc).__name__}: {exc}")
-        return sortie
-
-    if reponse.status_code != 200:
-        extrait = (reponse.text or "")[:300].replace("\n", " ")
-        sortie["errors"].append(f"API Google Cloud Vision : erreur HTTP {reponse.status_code} — {extrait}")
-        return sortie
-
-    try:
-        donnees = reponse.json()
-    except Exception:
-        sortie["errors"].append("API Google Cloud Vision : réponse JSON invalide.")
-        return sortie
-
-    reponses = donnees.get("responses") or []
-    if not reponses or not isinstance(reponses[0], dict):
-        sortie["errors"].append("API Google Cloud Vision : réponse vide ou inattendue.")
-        return sortie
-
-    premier = reponses[0]
-    if isinstance(premier.get("error"), dict) and premier["error"]:
-        message = premier["error"].get("message") or "erreur Google Vision non précisée"
-        sortie["errors"].append(f"API Google Cloud Vision a renvoyé une erreur : {message}")
-        return sortie
-
-    texte = ((premier.get("fullTextAnnotation") or {}).get("text") or "").strip()
-    if not texte:
-        annotations = premier.get("textAnnotations") or []
-        if annotations and isinstance(annotations[0], dict):
-            texte = (annotations[0].get("description") or "").strip()
-    sortie["text"] = texte
-    return sortie
-
-
 def run_ocr(
     image_path: str,
     language: str = "fra+eng",
     config: dict | None = None,
     provider: str | None = None,
-    api_key: str | None = None,
 ) -> dict:
-    """Extrait le texte d'une image avec le moteur OCR choisi (sans secours .txt).
+    """Extrait le texte d'une image avec le moteur OCR local choisi (sans secours .txt).
 
     Args:
         image_path: Chemin de l'image à analyser.
         language: Langue(s) pour Tesseract (ex. ``"fra+eng"``).
         config: Configuration du projet (dictionnaire ``config.json``).
-        provider: Identifiant du moteur (``tesseract``, ``rapidocr``, ``ocr_space``,
-            ``mistral``, ``google_vision``). Si ``None``, lu dans la configuration.
-        api_key: Clé API optionnelle fournie pour cet appel uniquement (jamais
-            persistée ni renvoyée dans le résultat).
+        provider: Identifiant du moteur local (``tesseract`` ou ``rapidocr``).
+            Si ``None``, lu dans la configuration.
 
     Returns:
         Un dictionnaire « résultat de texte » (voir docstring du module). Aucune
@@ -787,8 +433,8 @@ def run_ocr(
 
     if provider_effectif not in OCR_PROVIDERS:
         resultat["errors"].append(
-            f"Moteur OCR inconnu : '{provider_effectif}'. "
-            f"Moteurs disponibles : {', '.join(OCR_PROVIDERS)}."
+            f"Moteur OCR inconnu ou non autorisé : '{provider_effectif}'. "
+            f"Moteurs locaux disponibles : {', '.join(OCR_PROVIDERS)}."
         )
         return resultat
 
@@ -796,7 +442,7 @@ def run_ocr(
         resultat["errors"].append("L'OCR est désactivé dans la configuration (ocr.enabled = false).")
         return resultat
 
-    # Vérification Pillow systématique AVANT tout envoi réseau ou calcul OCR.
+    # Vérification Pillow systématique AVANT tout calcul OCR.
     verif = _verifier_image_decodable(image_path)
     if not verif.get("ok"):
         if verif.get("rejected"):
@@ -810,12 +456,6 @@ def run_ocr(
             brut = _ocr_tesseract(chemin_abs, language, config)
         elif provider_effectif == "rapidocr":
             brut = _ocr_rapidocr(chemin_abs, config)
-        elif provider_effectif == "ocr_space":
-            brut = _ocr_ocr_space(chemin_abs, config, api_key)
-        elif provider_effectif == "mistral":
-            brut = _ocr_mistral(chemin_abs, config, api_key)
-        elif provider_effectif == "google_vision":
-            brut = _ocr_google_vision(chemin_abs, config, api_key)
         else:
             brut = {"text": "", "warnings": [], "errors": ["Moteur non implémenté."]}
     except Exception as exc:
@@ -846,13 +486,12 @@ def extract_text_from_image(
     image_path: str,
     config: dict | None = None,
     provider: str | None = None,
-    api_key: str | None = None,
 ) -> dict:
-    """Point d'entrée unique d'extraction de texte d'une image via OCR.
+    """Point d'entrée unique d'extraction de texte d'une image via OCR local.
 
     Aucune transcription ``.txt`` de secours n'est utilisée : un échec d'OCR est
     remonté tel quel dans ``errors`` avec ``success=False``.
     """
     config = config or {}
     language = str((config.get("ocr") or {}).get("language") or "fra+eng")
-    return run_ocr(image_path, language=language, config=config, provider=provider, api_key=api_key)
+    return run_ocr(image_path, language=language, config=config, provider=provider)

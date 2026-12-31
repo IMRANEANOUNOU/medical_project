@@ -3,36 +3,95 @@
 > **« simulation pédagogique, sans usage diagnostique »**
 > Ce projet **ne produit aucun diagnostic médical**. Il extrait du texte d'images uploadées par **OCR** (reconnaissance optique de caractères), lit des champs chiffrés (`Libellé : valeur unité` ou colonnes de tableau) et vérifie uniquement des **règles techniques configurées** : champs obligatoires manquants, unités inconnues ou incompatibles, valeurs contradictoires, valeurs physiquement impossibles.
 
-L'objectif principal est simple : **uploadez vos propres images (photos ou scans de documents) et analysez-les par OCR**, en choisissant un moteur **local hors ligne** (rien ne quitte votre machine) ou une **API cloud**.
+L'objectif principal est simple : **uploadez vos propres images (photos ou scans de documents) et analysez-les par OCR**, en utilisant exclusivement des moteurs **100 % locaux et hors ligne** (`tesseract` et `rapidocr`). Conformément à la **loi 09-08** relative à la protection des personnes physiques à l'égard du traitement des données à caractère personnel, **aucune donnée personnelle ni image n'est envoyée vers une IA externe ou un service cloud**.
 
 Tous les anciens tests virtuels (`CASE_001`…`CASE_040`, images et transcriptions synthétiques, `manifest.csv`, `expected_status.csv`, générateur fictif, comparaison aux « statuts attendus » et tests `pytest`) ont été **supprimés**. Il n'y a **aucune transcription `.txt` de secours** : seule l'image fournie est lue par l'OCR.
 
 ---
 
-## 1. Démarrage rapide
+## 1. Démarrage rapide (Linux, macOS et Windows)
 
-### Installation des dépendances Python
+### Prérequis communs
+- **Python 3.10+** (vérifiez avec `python3 --version` sur Linux/macOS ou `python --version` sur Windows).
+- **Tesseract OCR** (recommandé, avec la langue française `fra`) — ou utilisez le moteur local **RapidOCR** (inclus via `pip`).
+- **LaTeX** *(facultatif)* pour la génération automatique du rapport `rapport.pdf` (Tectonic, TeX Live ou MiKTeX).
+
+---
+
+### Installation sur Linux (Debian / Ubuntu)
 
 ```bash
+# 1. Créer et activer l'environnement virtuel Python
 python3 -m venv .venv
 source .venv/bin/activate
+
+# 2. Installer les dépendances Python
 pip install -r requirements.txt
+
+# 3. Installer Tesseract OCR (avec français)
+sudo apt update && sudo apt install -y tesseract-ocr tesseract-ocr-fra
+# (Sans sudo : bash scripts/install_tesseract_local.sh)
+
+# 4. (Facultatif) Installer LaTeX pour les rapports PDF
+bash scripts/install_latex_local.sh
+# ou : sudo apt install -y texlive-latex-base texlive-latex-extra texlive-lang-french
 ```
 
-> Si vous ne voulez **que** Tesseract (ou uniquement des API cloud) et souhaitez économiser ~200 Mo de dépendances neuronales, vous pouvez retirer `rapidocr` et `onnxruntime` de `requirements.txt` avant `pip install`.
+### Installation sur macOS
+
+```bash
+# 1. Créer et activer l'environnement virtuel Python
+python3 -m venv .venv
+source .venv/bin/activate
+
+# 2. Installer les dépendances Python
+pip install -r requirements.txt
+
+# 3. Installer Tesseract OCR via Homebrew (avec toutes les langues dont le français)
+brew install tesseract tesseract-lang
+
+# 4. (Facultatif) Installer Tectonic (LaTeX léger) pour les rapports PDF
+brew install tectonic
+```
+
+### Installation sur Windows (PowerShell ou CMD)
+
+```powershell
+# 1. Créer et activer l'environnement virtuel Python
+python -m venv .venv
+# PowerShell :
+.venv\Scripts\Activate.ps1
+# (ou sous Invite de commandes CMD : .venv\Scripts\activate.bat)
+
+# 2. Installer les dépendances Python
+pip install -r requirements.txt
+
+# 3. Installer Tesseract OCR (via winget ou l'installeur UB Mannheim)
+winget install --id tesseract-ocr.tesseract -e
+# Note : avec l'installeur graphique (https://github.com/UB-Mannheim/tesseract/wiki),
+# cochez "Additional language data -> French".
+# Si Tesseract n'est pas dans le PATH, définissez dans .env :
+# TESSERACT_CMD=C:\Program Files\Tesseract-OCR\tesseract.exe
+
+# 4. (Facultatif) Installer LaTeX pour les rapports PDF (MiKTeX ou Tectonic)
+winget install --id MiKTeX.MiKTeX -e
+```
+
+> Si vous ne voulez **que** Tesseract et souhaitez économiser ~200 Mo de dépendances neuronales, vous pouvez retirer `rapidocr` et `onnxruntime` de `requirements.txt` avant `pip install`.
 
 ### Lancer l'interface web d'upload (recommandé)
 
 ```bash
+# Linux / macOS (après source .venv/bin/activate) ou Windows (après .venv\Scripts\Activate.ps1) :
 python main.py
 # ou directement :
-.venv/bin/uvicorn app:app --host 127.0.0.1 --port 8000
+uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
 Ouvrez ensuite **http://127.0.0.1:8000** dans votre navigateur :
 
 1. Glissez-déposez une ou plusieurs images (JPG, PNG, WEBP, BMP, TIFF).
-2. Choisissez le moteur OCR (`tesseract`, `rapidocr`, `ocr_space`, `mistral`, `google_vision`).
+2. Choisissez le moteur OCR local (`tesseract` ou `rapidocr`).
 3. Choisissez éventuellement un profil de vérification (`bilan_sanguin`, `bilan_general`, `bilan_cardio`, `fiche_traumatisme`) ou laissez l'auto-détection d'une ligne `Profil : ...` dans l'image.
 4. Consultez le texte OCR brut, le tableau des champs (libellé, valeur et unité **d'origine** conservés à côté de la valeur normalisée), les problèmes détectés et le statut technique.
 5. Le **rapport PDF LaTeX** (`doc.tex`, une seule page A4) est **généré automatiquement** à partir des résultats OCR et **téléchargé automatiquement** dans votre navigateur. Le bouton bleu **« ⬇ Rapport PDF (LaTeX) »** permet de le retélécharger à tout moment ; les exports **TXT**, **CSV** et **JSON** restent aussi disponibles. Tous contiennent l'avertissement « simulation pédagogique, sans usage diagnostique ».
@@ -43,20 +102,16 @@ La documentation interactive de l'API REST est disponible sur **http://127.0.0.1
 
 ### Lancer l'interface Streamlit (alternative)
 
-Le projet propose aussi une interface **Streamlit** (`streamlit_app.py`) : scanner animé, upload d'images, 5 moteurs OCR, onglets Vérification / Vérifiés / Lot / E-mail HTML, sauvegardes classées en `verifies` et `a_verifier`.
-
-> **Erreur `No module named streamlit` ?** Cela arrive quand on lance `/usr/bin/python3` (le Python système) au lieu du virtualenv du projet **`.venv`**. Il faut activer `.venv` (ou appeler directement `.venv/bin/python`), et y installer les dépendances :
+Le projet propose aussi une interface **Streamlit** (`streamlit_app.py`) : scanner animé, upload d'images, 2 moteurs OCR locaux (`tesseract`, `rapidocr`), sélecteur de **Type de stockage (`data` / `test data`)** dans la barre latérale pour séparer vos données personnelles des données de test, onglets Vérification / Vérifiés / Lot / E-mail HTML, sauvegardes classées en `verifies` et `a_verifier`.
 
 ```bash
-# 1. Installer les dépendances dans .venv (streamlit, pandas, altair sont dans requirements.txt)
-.venv/bin/python -m pip install -r requirements.txt
-
-# 2. Lancer Streamlit avec le Python de .venv
+# Linux / macOS :
 source .venv/bin/activate
 python -m streamlit run streamlit_app.py
 
-# ou en une seule commande, sans activation :
-.venv/bin/python -m streamlit run streamlit_app.py
+# Windows (PowerShell) :
+.venv\Scripts\Activate.ps1
+python -m streamlit run streamlit_app.py
 ```
 
 Ouvrez ensuite **http://localhost:8501** :
@@ -78,9 +133,8 @@ python main.py --image photo_bilan.jpg --image scan_resultat.png
 # Choisir RapidOCR (local neuronal) et forcer un profil
 python main.py --image photo.jpg --ocr rapidocr --profile bilan_sanguin
 
-# Analyser toutes les images d'un dossier avec une API cloud
-export MISTRAL_API_KEY="votre_cle"
-python main.py --dir /chemin/vers/mes_images --ocr mistral
+# Analyser toutes les images d'un dossier en local
+python main.py --dir /chemin/vers/mes_images --ocr tesseract
 
 # Sans le rapport PDF (exports TXT/CSV/JSON/PNG uniquement)
 python main.py --image photo.jpg --no-pdf
@@ -106,54 +160,10 @@ curl -X POST http://127.0.0.1:8000/api/analyze \
   -F "profile_id=bilan_sanguin"
 ```
 
-Pour un moteur cloud sans exporter la variable côté serveur, vous pouvez passer la clé pour cet appel uniquement (jamais écrite sur disque ni renvoyée) :
-
-```bash
-curl -X POST http://127.0.0.1:8000/api/analyze \
-  -F "files=@photo_bilan.jpg" \
-  -F "ocr_provider=mistral" \
-  -F "api_key=VOTRE_CLE_MISTRAL"
-```
-
 La réponse JSON de `POST /api/analyze` contient aussi :
 - `pdf_base64` : le rapport PDF encodé en base64 (`null` si la génération a échoué) — à décoder en binaire pour obtenir le `.pdf` ;
 - `pdf_info` : `{generated, filename, pages, engine, warnings, errors}` ;
 - option de formulaire `include_pdf=false` pour demander uniquement le JSON sans compiler de PDF.
-
-### Où mettre ma clé OCR.Space (ou Mistral / Google) ?
-
-Quatre emplacements sont possibles, du plus simple au plus permanent (ordre de priorité : **1 > 2 > 3 > 4**) :
-
-1. **Dans la page web (aucun fichier à modifier)** : sélectionnez `OCR.Space`, puis collez votre clé dans le champ **« Clé API pour cette analyse »** qui apparaît sous le sélecteur de moteur.
-2. **Dans le fichier `.env` à la racine du projet (recommandé — jamais envoyé sur git)** :
-   ```bash
-   cp .env.example .env
-   # puis éditez .env et écrivez : OCRSPACE_API_KEY=votre_cle
-   ```
-   Le fichier `.env` est relu automatiquement **à chaque requête** : même le serveur déjà lancé prend la clé en compte immédiatement, sans redémarrage.
-3. **Variable d'environnement du terminal** (avant de lancer `python main.py`) : `export OCRSPACE_API_KEY="votre_cle"` (ou en CLI ponctuelle : `python main.py --image photo.jpg --ocr ocr_space --api-key "votre_cle"`).
-4. **Directement dans `config.json`** : renseignez la clé `"ocr_space_api_key"` dans la section `"ocr"` :
-   ```json
-   "ocr": {
-     "enabled": true,
-     "provider": "ocr_space",
-     "ocr_space_api_key": "VOTRE_CLÉ_ICI",
-     ...
-   }
-   ```
-   ⚠️ `config.json` est suivi par **git** : si vous mettez une vraie clé ici, **ne la publiez pas sur GitHub** (`git push`) — videz le champ avant de committer. Préférez `.env` pour du durable.
-
-Variables d'environnement lues automatiquement (ou placées dans `.env`) :
-
-```dotenv
-OCRSPACE_API_KEY=votre_cle_ocr_space
-MISTRAL_API_KEY=votre_cle_mistral
-GOOGLE_VISION_API_KEY=votre_cle_google
-# ou jeton OAuth2 :
-# GOOGLE_VISION_ACCESS_TOKEN=ya29...
-# Modèle Mistral alternatif (ex. OCR 3 moins cher) :
-# MISTRAL_OCR_MODEL=mistral-ocr-2512
-```
 
 ---
 
@@ -209,27 +219,11 @@ Ceux-ci sont gratuits et hors ligne, mais **plus lourds** ; ils ne sont pas câb
 
 ---
 
-## 3. Quelles API OCR utiliser ? (cloud, via Internet)
+## 3. Conformité à la loi 09-08 (traitement 100 % local)
 
-Trois API cloud sont **intégrées directement** dans le projet (sélectionnables dans l'interface web ou via `--ocr`). Une quatrième (**Azure AI Vision Read**) est très populaire et documentée ci-dessous si vous souhaitez l'utiliser.
+Toutes les intégrations d'IA externes et d'API cloud ont été supprimées du projet afin de respecter la **loi 09-08** : aucune donnée personnelle ni image de document ne quitte votre machine ou le territoire national.
 
-> ⚠️ **Point de vigilance confidentialité** : avec une API cloud, **votre image part sur les serveurs du fournisseur via HTTPS**. N'envoyez pas de documents médicaux réels nominatifs sans base légale, consentement et cadre adapté (RGPD / hébergement de données de santé). Pour des données sensibles, préférez **Tesseract** ou **RapidOCR** en local.
-
-### Comparatif des API OCR
-
-| API | Identifiant dans le projet | Clé / variable d'environnement | Tarif (vérifié déc. 2026) | Limites offre gratuite / plafonds | Où obtenir la clé et doc officielle |
-|---|---|---|---|---|---|
-| **OCR.Space** | `ocr_space` | `OCRSPACE_API_KEY` | **Gratuit** sans carte bancaire. PRO à partir de **30 $/mois** (300 000 req/mois, fichiers 5 Mo) | Offre gratuite : **25 000 req/mois** (moteur 2) + **1 000 req/mois** (moteur 3), **500 req/jour par IP**, **fichier max 1 Mo** (le projet compresse automatiquement une copie JPEG en mémoire si > 1 Mo), PDF limité à 3 pages | Clé gratuite (reçue par e-mail) : **https://ocr.space/ocrapi/freekey** — Doc : **https://ocr.space/ocrapi** |
-| **Mistral OCR** (Mistral AI, France) | `mistral` | `MISTRAL_API_KEY` (modèle modifiable via `MISTRAL_OCR_MODEL`) | `mistral-ocr-latest` (**OCR 4.1**) : **4 $ / 1 000 pages** (5 $/1 000 avec annotations structurées). Version précédente **OCR 3** (`MISTRAL_OCR_MODEL=mistral-ocr-2512`) : **2 $ / 1 000 pages** (batch divisé par 2) | Facturation à l'usage sans abonnement, mais **pas de tier gratuit permanent** garanti sur l'API payante (consulter la console pour les crédits d'essai éventuels) | Console clés : **https://console.mistral.ai/api-keys** — Doc OCR : **https://docs.mistral.ai/studio/document-processing/basic_ocr** — Tarif OCR 4.1 : **https://docs.mistral.ai/models/ocr-4-1** |
-| **Google Cloud Vision** | `google_vision` | `GOOGLE_VISION_API_KEY` (ou `GOOGLE_VISION_ACCESS_TOKEN`) | **1 000 unités gratuites par mois**, puis **1,50 $ / 1 000 pages** jusqu'à 5 M/mois (`DOCUMENT_TEXT_DETECTION`) | 1 000 pages/mois gratuites (compte Google Cloud + facturation à activer sur le projet) | Console : **https://console.cloud.google.com/apis/library/vision.googleapis.com** — Doc OCR : **https://docs.cloud.google.com/vision/docs/ocr** — Prix : **https://cloud.google.com/vision/pricing** |
-| **Azure AI Vision (Image Analysis 4.0 — `read`)** — *non intégré dans le code* | — (API externe REST) | Clé de ressource Azure + endpoint `Ocp-Apim-Subscription-Key` | Tier **F0 gratuit : 5 000 transactions/mois** ; au-delà, paliers payants au volume | **5 000 transactions/mois** en F0, **20 requêtes/minute** max | Doc appel REST : **https://learn.microsoft.com/en-us/azure/ai-services/computer-vision/how-to/call-analyze-image-40** — Prix : **https://azure.microsoft.com/en-us/pricing/details/computer-vision** |
-
-Autres API cloud OCR connues (non intégrées ici) :
-
-- **Amazon Textract** (AWS, excellent sur formulaires et tableaux, facturation par page) : **https://aws.amazon.com/textract/**
-- **Mindee** (API spécialisée extraction structurée de documents) : **https://www.mindee.com/**
-
-### Comment configurer rapidement chaque moteur intégré
+### Comment configurer rapidement chaque moteur local intégré
 
 1. **Tesseract (local, gratuit, sans clé)** — déjà prêt sur cette machine (installé dans `.local/tesseract` par `scripts/install_tesseract_local.sh`, détecté automatiquement). Sur une nouvelle machine :
    ```bash
@@ -240,28 +234,6 @@ Autres API cloud OCR connues (non intégrées ici) :
    pip install rapidocr onnxruntime
    ```
    Puis choisissez `RapidOCR` dans la liste déroulante des moteurs de l'interface.
-3. **OCR.Space** :
-   - Demandez une clé gratuite sur https://ocr.space/ocrapi/freekey (elle arrive par e-mail en quelques minutes).
-   - Lancez le serveur en l'exportant (ou collez-la dans le champ « Clé API » de l'interface web) :
-     ```bash
-     export OCRSPACE_API_KEY="votre_cle"
-     python main.py
-     ```
-4. **Mistral OCR** :
-   - Créez une clé sur https://console.mistral.ai/api-keys (espace *Document AI* / facturation activée).
-   - Pour utiliser OCR 3 à 2 $/1 000 pages au lieu de `mistral-ocr-latest` (OCR 4.1 à 4 $/1 000 pages) :
-     ```bash
-     export MISTRAL_API_KEY="votre_cle"
-     export MISTRAL_OCR_MODEL="mistral-ocr-2512"   # facultatif
-     python main.py
-     ```
-5. **Google Cloud Vision** :
-   - Créez un projet sur Google Cloud Console, activez **Cloud Vision API**, créez une clé API restreinte à Vision (ou utilisez un jeton OAuth2 `gcloud auth print-access-token`).
-   - Puis :
-     ```bash
-     export GOOGLE_VISION_API_KEY="votre_cle"
-     python main.py
-     ```
 
 ---
 
@@ -385,7 +357,7 @@ app.py               # Interface web FastAPI + API REST : POST /api/analyze (PDF
 streamlit_app.py     # Interface Streamlit alternative : Scanner, Vérification, Vérifiés, Lot complet, E-mail HTML, Config
 
 # Chaîne d'analyse OCR (pipeline unifié partagé par les deux interfaces et la CLI)
-documents.py         # 5 moteurs OCR : tesseract, rapidocr, ocr_space, mistral, google_vision (sans fallback .txt)
+documents.py         # 2 moteurs OCR locaux : tesseract, rapidocr (100 % hors ligne, loi 09-08)
 extraction.py        # Parsing du texte OCR (lignes, tableaux, unités) et appariement au catalogue
 normalization.py     # Catalogue de champs, vérification et conversion des unités
 validation.py        # 4 règles techniques configurées et calcul du statut technique
@@ -401,7 +373,7 @@ storage.py           # Archives locales classees verifies/ et a_verifier/ (ZIP, 
 common.py            # Constantes (dont DISCLAIMER), chargement config.json et .env, chemins
 config.json          # Profils, 42 champs, 59 unités, conversions, règles, réglages OCR et bloc "pdf"
 requirements.txt     # Dépendances Python (FastAPI/uvicorn, Streamlit/pandas/altair, OCR, Pillow, matplotlib)
-.env.example         # Modèle du fichier .env (clés API OCR cloud ; le vrai .env n'est jamais commité)
+.env.example         # Modèle du fichier .env (variables locales optionnelles ; aucune clé IA externe)
 .gitignore           # Exclusions git (.venv, .local, .env, outputs générés, images de lot, caches)
 README.md            # Documentation complète (installation, lancement, OCR, LaTeX, architecture)
 
@@ -412,4 +384,4 @@ data/images/inbox/   # Dossier où déposer des images pour le traitement par lo
 outputs/             # Sorties générées (CLI / lot) : rapport.pdf, TXT, CSV, JSON, PNG et sauvegardes/ (ignoré par git sauf .gitkeep)
 ```
 
-> Les dossiers `.venv/` (environnement Python), `.local/` (binaires Tesseract et Tectonic) et le fichier `.env` (votre clé API) sont **locaux à votre machine** : ils ne sont pas versionnés mais sont **indispensables au fonctionnement** — ne les supprimez pas.
+> Les dossiers `.venv/` (environnement Python) et `.local/` (binaires Tesseract et Tectonic) sont **locaux à votre machine** : ils ne sont pas versionnés mais sont **indispensables au fonctionnement** — ne les supprimez pas.
